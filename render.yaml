@@ -1,0 +1,47 @@
+# Render Blueprint for the pilot topology in docs/new-stack.md:
+# public Next.js web service → private FastAPI service → managed PostgreSQL,
+# all in one region and connected over Render's private network.
+#
+# Before applying: confirm the region with the school (data location and
+# latency) and choose paid plans with the backup and recovery the pilot needs.
+# The legacy app continues to deploy from railway.toml.
+
+services:
+  - type: web
+    name: gisl-web
+    runtime: node
+    region: frankfurt
+    plan: starter
+    rootDir: apps/web
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/readiness
+    envVars:
+      - key: GISL_API_URL
+        fromService:
+          type: pserv
+          name: gisl-api
+          property: hostport
+
+  - type: pserv
+    name: gisl-api
+    runtime: python
+    region: frankfurt
+    plan: starter
+    rootDir: apps/api
+    buildCommand: pip install uv && uv sync --locked --no-dev
+    preDeployCommand: uv run --locked --no-dev alembic upgrade head
+    startCommand: uv run --locked --no-dev uvicorn gisl_api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gisl-db
+          property: connectionString
+
+databases:
+  - name: gisl-db
+    region: frankfurt
+    plan: basic-256mb
+    databaseName: gisl
+    user: gisl
+    postgresMajorVersion: "17"
