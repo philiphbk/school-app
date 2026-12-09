@@ -56,17 +56,36 @@ uv run --locked python -m gisl_api.cli create-school --name "GISL Schools" --slu
   --admin-email head@example.com --admin-name "Head Teacher"
 ```
 
-The command prints a one-time `/invite/...` path. Open it on the web app to set a password. The administrator then invites staff from Setup, and staff with the coordinator or approver role invite guardians from a pupil's page. Invitations work once and expire after 14 days. The workspace doesn't send email yet, so share each link through a channel the school trusts.
+The command prints a one-time `/invite/...` path. Open it on the web app to set a password. The administrator then invites staff from Setup, and staff with the coordinator or approver role invite guardians from a pupil's page. Invitations work once and expire after 14 days. When email is set up (see Settings), the workspace emails each invitation and shows whether it was delivered. Without email, share the printed link through a channel the school trusts.
 
-For a demo with invented pupils and marks, run `uv run --locked python -m gisl_api.cli seed-demo --password "<10+ characters>"`. It creates the `demo` school with administrator, approver, coordinator, two teachers and one guardian under `@demo.gisl.test`. Never run it against a database with real records.
+For a demo with invented pupils and marks, run `uv run --locked python -m gisl_api.cli seed-demo --password "<10+ characters>"`. It creates the `demo` school with administrator, approver, coordinator, two teachers, a bursar and one guardian under `@demo.gisl.test`. Never run it against a database with real records.
 
-Roles: **admin** (everything, including roles and promotion), **coordinator** (setup, imports, overview), **approver** (review, return, approve, release, corrections, grading policy), **teacher** (assigned marksheets; class teachers also write report comments) and **guardian** (released reports of linked children).
+Roles: **admin** (everything, including roles and promotion), **coordinator** (setup, imports, overview), **approver** (review, return, approve, release, corrections, grading policy), **teacher** (assigned marksheets; class teachers also take the daily register and write report comments), **bursar** (fees, payments, receipts and reconciliation; no access to marks) and **guardian** (released reports, fees and receipts of linked children).
 
 ## Decisions waiting for GISL
 
 The grading policy starts with placeholder values: CA out of 40, exam out of 60, grade bands A 70, B 60, C 50, D 45, E 40, F 0, absent subjects left out of the average, and averages and percentages rounded half up to one decimal place. Positions use 1, 2, 2, 4 ranking. A third-term report adds a cumulative table from the pupil's released first- and second-term reports. Confirm each rule against GISL's signed-off examples, publish the school's policy from Setup and update the golden cases in `apps/api/tests/test_reporting.py`. Also confirm the report layout and signature presentation, and the lower-school promotion rule before running promotion with real pupils.
 
-PDFs come from the browser's print dialog ("Save as PDF") using the A4 print stylesheet. There is no server-side PDF generator yet.
+The API draws official report PDFs and payment receipts from the stored data, with the school details and logo from Setup. The browser's print dialog still works for the on-screen report.
+
+Fee amounts, invoice titles and the date the school goes live with online payment are also GISL's decisions. Run a full term in Paystack test mode and reconcile it against the Paystack dashboard before switching to a live key.
+
+## Settings
+
+Set these on the API service. All are optional unless noted.
+
+| Setting | Purpose |
+| --- | --- |
+| `GISL_PUBLIC_URL` | The web app's public address, such as `https://results.gislschools.com`. Needed for links in emails and for the Paystack return page. |
+| `GISL_MAIL_BACKEND` | `smtp` to send email, `file` to write messages to `GISL_MAIL_DIR` for local testing, or `disabled` (default). |
+| `GISL_SMTP_HOST`, `GISL_SMTP_PORT`, `GISL_SMTP_USERNAME`, `GISL_SMTP_PASSWORD`, `GISL_SMTP_SECURITY` (`starttls`, `ssl` or `none`) | The school's mail provider. Keep the password in the host's secret store. |
+| `GISL_MAIL_FROM` | Sender, such as `GISL Schools <results@gislschools.com>`. |
+| `GISL_OUTBOX_WORKER`, `GISL_OUTBOX_INTERVAL_SECONDS` | The background sender is on by default and checks every 10 seconds. Failed messages retry after 1, 5, 15, 60 and 240 minutes, then show as failed in Setup. |
+| `GISL_TIMEZONE` | The school's time zone for "today" in registers and payments. Defaults to `Africa/Lagos`. |
+| `GISL_PAYSTACK_SECRET_KEY` | Turns on online payment. A test key (`sk_test_…`) moves no real money. |
+| `GISL_PAYSTACK_ALLOW_LIVE` | Must be `true` before a live key (`sk_live_…`) is accepted. |
+
+In the Paystack dashboard, set the webhook URL to `<GISL_PUBLIC_URL>/api/v1/webhooks/paystack`. The web app forwards the signed request to the private API, which checks the signature, then asks Paystack about the transaction itself before it issues a receipt. A receipt is made only when the amount, currency and reference match, and only once, however many times the guardian's return and the webhook arrive. Anything that doesn't match waits on the Fees → Online payments page for the bursar.
 
 ## Checks
 

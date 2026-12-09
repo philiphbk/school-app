@@ -77,8 +77,8 @@ def term_payload(db: DbSession, term: Term) -> dict[str, Any]:
 
 @router.get("/terms")
 def list_terms(
-    actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
-    db: DbSession = Depends(get_db),
+    actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher", "bursar")),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
     terms = db.scalars(
         select(Term)
@@ -90,7 +90,7 @@ def list_terms(
 
 
 @router.get("/setup")
-def setup_overview(actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def setup_overview(actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     sid = actor.school_id
     years = db.scalars(
         select(AcademicYear).where(AcademicYear.school_id == sid).order_by(AcademicYear.starts_on)
@@ -223,7 +223,7 @@ class YearBody(BaseModel):
 
 
 @router.post("/years", status_code=201)
-def create_year(body: YearBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def create_year(body: YearBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     if body.starts_on >= body.ends_on:
         raise invalid("The academic year must end after it starts.")
     if db.scalar(
@@ -245,7 +245,7 @@ class TermBody(BaseModel):
 
 
 @router.post("/terms", status_code=201)
-def create_term(body: TermBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def create_term(body: TermBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     year = scoped(db, AcademicYear, body.academic_year_id, actor.school_id, "Academic year")
     if db.scalar(select(Term.id).where(Term.academic_year_id == year.id, Term.number == body.number)):
         raise conflict(f"Term {body.number} already exists for {year.name}.")
@@ -272,7 +272,7 @@ class TermDatesBody(BaseModel):
 
 @router.put("/terms/{term_id}/dates")
 def set_term_dates(
-    term_id: uuid.UUID, body: TermDatesBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+    term_id: uuid.UUID, body: TermDatesBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = scoped(db, Term, term_id, actor.school_id, "Term")
     if body.starts_on and body.ends_on and body.starts_on > body.ends_on:
@@ -295,7 +295,7 @@ def _make_current(db: DbSession, actor: Actor, term: Term) -> None:
 
 
 @router.post("/terms/{term_id}/make-current")
-def make_current(term_id: uuid.UUID, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def make_current(term_id: uuid.UUID, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     term = scoped(db, Term, term_id, actor.school_id, "Term")
     _make_current(db, actor, term)
     return {"status": "ok"}
@@ -310,7 +310,7 @@ class ClassBody(BaseModel):
 
 
 @router.post("/classes", status_code=201)
-def create_class(body: ClassBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def create_class(body: ClassBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     name = body.name.strip()
     if db.scalar(
         select(ClassGroup.id).where(ClassGroup.school_id == actor.school_id, func.lower(ClassGroup.name) == name.lower())
@@ -329,7 +329,7 @@ class SubjectBody(BaseModel):
 
 
 @router.post("/subjects", status_code=201)
-def create_subject(body: SubjectBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def create_subject(body: SubjectBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     name = body.name.strip()
     if db.scalar(
         select(Subject.id).where(Subject.school_id == actor.school_id, func.lower(Subject.name) == name.lower())
@@ -350,7 +350,7 @@ def list_pupils(
     term_id: uuid.UUID,
     class_group_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
     term = scoped(db, Term, term_id, actor.school_id, "Term")
     scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -441,13 +441,13 @@ def _summary(plan: list[dict]) -> dict[str, int]:
 
 
 @router.post("/roster/import/preview")
-def preview_roster(body: RosterImportBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def preview_roster(body: RosterImportBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     _, plan = _plan_roster(db, actor, body)
     return {"rows": plan, "summary": _summary(plan)}
 
 
 @router.post("/roster/import/apply")
-def apply_roster(body: RosterImportBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)) -> dict:
+def apply_roster(body: RosterImportBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     year, plan = _plan_roster(db, actor, body)
     for entry in plan:
         if entry["error"] or entry["action"] == "unchanged":
@@ -507,7 +507,7 @@ def set_enrollment_status(
     pupil_id: uuid.UUID,
     body: PupilStatusBody,
     actor: Actor = Depends(setup_actor),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     pupil = scoped(db, Pupil, pupil_id, actor.school_id, "Pupil")
     enrollment = db.scalar(
@@ -533,10 +533,10 @@ class StaffInviteBody(BaseModel):
 
 @router.post("/staff/invitations", status_code=201)
 def invite_staff(
-    body: StaffInviteBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+    body: StaffInviteBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     if body.role not in STAFF_INVITE_ROLES:
-        raise invalid("Choose admin, coordinator, approver or teacher.")
+        raise invalid("Choose admin, coordinator, approver, teacher or bursar.")
     if body.role == "admin" and not actor.has("admin"):
         raise invalid("Only an administrator can invite another administrator.")
     if "@" not in body.email:
@@ -551,7 +551,7 @@ def invite_staff(
 def revoke_invitation(
     invitation_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     invitation = scoped(db, Invitation, invitation_id, actor.school_id, "Invitation")
     if invitation.accepted_at is None and invitation.revoked_at is None:
@@ -565,7 +565,7 @@ def revoke_invitation(
 def resend_invitation_route(
     invitation_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     """A fresh link, emailed again when email is set up. The old link stops working."""
     invitation = scoped(db, Invitation, invitation_id, actor.school_id, "Invitation")
@@ -582,7 +582,7 @@ def resend_invitation_route(
 def list_outbox(
     status: str | None = None,
     actor: Actor = Depends(require("admin", "coordinator")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     query = select(OutboxMessage).where(OutboxMessage.school_id == actor.school_id)
     if status:
@@ -618,7 +618,7 @@ def list_outbox(
 def retry_outbox(
     message_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     message = scoped(db, OutboxMessage, message_id, actor.school_id, "Email")
     if message.status != "failed":
@@ -634,7 +634,7 @@ def retry_outbox(
 
 @router.post("/memberships/{membership_id}/revoke")
 def revoke_membership(
-    membership_id: uuid.UUID, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db)
+    membership_id: uuid.UUID, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     membership = scoped(db, SchoolMembership, membership_id, actor.school_id, "Staff role")
     if membership.user_id == actor.id and membership.role == "admin":
@@ -652,9 +652,9 @@ class StaffRoleBody(BaseModel):
 
 
 @router.post("/memberships", status_code=201)
-def add_role(body: StaffRoleBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db)) -> dict:
+def add_role(body: StaffRoleBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db, scope="function")) -> dict:
     if body.role not in STAFF_INVITE_ROLES:
-        raise invalid("Choose admin, coordinator, approver or teacher.")
+        raise invalid("Choose admin, coordinator, approver, teacher or bursar.")
     existing = db.scalar(
         select(SchoolMembership.id).where(
             SchoolMembership.school_id == actor.school_id,
@@ -687,7 +687,7 @@ class AssignmentBody(BaseModel):
 
 @router.post("/assignments", status_code=201)
 def create_assignment(
-    body: AssignmentBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+    body: AssignmentBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     scoped(db, Term, body.term_id, actor.school_id, "Term")
     scoped(db, ClassGroup, body.class_group_id, actor.school_id, "Class")
@@ -715,7 +715,7 @@ def create_assignment(
 
 @router.delete("/assignments/{assignment_id}")
 def delete_assignment(
-    assignment_id: uuid.UUID, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+    assignment_id: uuid.UUID, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     assignment = scoped(db, TeacherAssignment, assignment_id, actor.school_id, "Assignment")
     audit(
@@ -750,7 +750,7 @@ def policy_payload(row: GradePolicyVersion) -> dict:
 @router.get("/policy")
 def get_policy(
     actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     return policy_payload(current_policy_row(db, actor.school_id))
 
@@ -764,7 +764,7 @@ class PolicyBody(BaseModel):
 
 @router.post("/policy", status_code=201)
 def publish_policy(
-    body: PolicyBody, actor: Actor = Depends(require("admin", "approver")), db: DbSession = Depends(get_db)
+    body: PolicyBody, actor: Actor = Depends(require("admin", "approver")), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     data = body.model_dump()
     data["components"] = [
@@ -799,7 +799,7 @@ class MarksheetsBody(BaseModel):
 
 @router.post("/marksheets", status_code=201)
 def create_marksheets(
-    body: MarksheetsBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+    body: MarksheetsBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = scoped(db, Term, body.term_id, actor.school_id, "Term")
     group = scoped(db, ClassGroup, body.class_group_id, actor.school_id, "Class")

@@ -64,7 +64,7 @@ def _term_entry(report: PublishedPupilReport, release: ReportRelease) -> dict:
 
 
 @router.get("/family/children")
-def children(actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)) -> dict:
+def children(actor: Actor = Depends(guardian), db: DbSession = Depends(get_db, scope="function")) -> dict:
     current = db.scalar(select(Term).where(Term.school_id == actor.school_id, Term.is_current.is_(True)))
     school = db.get(School, actor.school_id)
     result = []
@@ -95,7 +95,7 @@ def children(actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)) 
 
 @router.get("/family/children/{pupil_id}/reports/{term_id}")
 def child_report(
-    pupil_id: uuid.UUID, term_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)
+    pupil_id: uuid.UUID, term_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     pupil = _linked_pupil(db, actor, pupil_id)
     for report, release in _published_reports(db, pupil.id):
@@ -120,7 +120,7 @@ def child_report(
 
 @router.get("/family/children/{pupil_id}/reports/{term_id}/pdf")
 def child_report_pdf(
-    pupil_id: uuid.UUID, term_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)
+    pupil_id: uuid.UUID, term_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db, scope="function")
 ) -> Response:
     """The official PDF of a released report. Only the current released version."""
     pupil = _linked_pupil(db, actor, pupil_id)
@@ -138,7 +138,7 @@ def child_report_pdf(
 
 
 @router.post("/family/reports/{report_id}/acknowledge")
-def acknowledge(report_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)) -> dict:
+def acknowledge(report_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db, scope="function")) -> dict:
     report = db.get(PublishedPupilReport, report_id)
     release = db.get(ReportRelease, report.release_id) if report else None
     if (
@@ -165,7 +165,7 @@ def acknowledge(report_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSe
 
 @router.get("/pupils/{pupil_id}/guardians")
 def list_guardians(
-    pupil_id: uuid.UUID, actor: Actor = Depends(guardian_managers), db: DbSession = Depends(get_db)
+    pupil_id: uuid.UUID, actor: Actor = Depends(guardian_managers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     pupil = scoped(db, Pupil, pupil_id, actor.school_id, "Pupil")
     links = db.execute(
@@ -218,7 +218,7 @@ def invite_guardian(
     pupil_id: uuid.UUID,
     body: GuardianInviteBody,
     actor: Actor = Depends(guardian_managers),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     pupil = scoped(db, Pupil, pupil_id, actor.school_id, "Pupil")
     if "@" not in body.email:
@@ -231,7 +231,7 @@ def invite_guardian(
 
 @router.post("/guardian-links/{link_id}/revoke")
 def revoke_guardian_link(
-    link_id: uuid.UUID, actor: Actor = Depends(guardian_managers), db: DbSession = Depends(get_db)
+    link_id: uuid.UUID, actor: Actor = Depends(guardian_managers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     link = scoped(db, GuardianPupilLink, link_id, actor.school_id, "Guardian link")
     if link.revoked_at is None:

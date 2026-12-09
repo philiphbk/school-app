@@ -42,6 +42,7 @@ STAFF = [
     ("results@demo.gisl.test", "Mr Demo Coordinator", ["coordinator"]),
     ("teacher4@demo.gisl.test", "Ms Demo Teacher (P4)", ["teacher"]),
     ("teacher5@demo.gisl.test", "Mr Demo Teacher (P5)", ["teacher"]),
+    ("bursar@demo.gisl.test", "Mrs Demo Bursar", ["bursar"]),
     ("parent@demo.gisl.test", "Mrs Demo Parent", ["guardian"]),
 ]
 

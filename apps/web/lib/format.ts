@@ -44,6 +44,7 @@ export const ROLE_LABEL: Record<string, string> = {
   coordinator: "Results coordinator",
   approver: "Approver",
   teacher: "Teacher",
+  bursar: "Bursar",
   guardian: "Guardian",
 };
 
@@ -60,3 +61,28 @@ export function downloadCsv(filename: string, rows: (string | number | null | un
   link.click();
   URL.revokeObjectURL(url);
 }
+
+/** ₦45,000.00 from integer kobo. */
+export function formatNaira(kobo: number): string {
+  const sign = kobo < 0 ? "−" : "";
+  const abs = Math.abs(kobo);
+  const naira = Math.floor(abs / 100).toLocaleString("en-NG");
+  return `${sign}₦${naira}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+/** Integer kobo from what someone typed ("45,000" or "45000.50"), or null if it isn't an amount. */
+export function parseNaira(text: string): number | null {
+  const clean = text.replace(/[₦,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null;
+  const [whole, part = ""] = clean.split(".");
+  const kobo = Number(whole) * 100 + Number(part.padEnd(2, "0"));
+  return Number.isSafeInteger(kobo) ? kobo : null;
+}
+
+export const METHOD_LABEL: Record<string, string> = {
+  cash: "Cash",
+  transfer: "Bank transfer",
+  pos: "POS",
+  cheque: "Cheque",
+  paystack: "Paystack (online)",
+};

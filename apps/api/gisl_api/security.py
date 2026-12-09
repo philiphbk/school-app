@@ -33,7 +33,7 @@ CSRF_HEADER = "x-csrf-token"
 SESSION_LIFETIME = timedelta(hours=12)
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
-STAFF_ROLES = {"admin", "coordinator", "approver", "teacher"}
+STAFF_ROLES = {"admin", "coordinator", "approver", "teacher", "bursar"}
 
 
 def now() -> datetime:
@@ -168,7 +168,7 @@ def _unauthorized() -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue.")
 
 
-def current_actor(request: Request, db: DbSession = Depends(get_db)) -> Actor:
+def current_actor(request: Request, db: DbSession = Depends(get_db, scope="function")) -> Actor:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise _unauthorized()

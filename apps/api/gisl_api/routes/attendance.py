@@ -6,18 +6,17 @@ Totals freeze into each approved report.
 """
 from __future__ import annotations
 
-import os
 import uuid
 from collections import Counter
-from datetime import date, datetime
+from datetime import date
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from gisl_api import common
 from gisl_api.common import audit, cohort, invalid, pupil_summary, scoped
 from gisl_api.db import get_db
 from gisl_api.models import (
@@ -35,10 +34,6 @@ from gisl_api.security import Actor, forbidden, is_class_teacher, not_found, now
 
 router = APIRouter(tags=["attendance"])
 readers = require("admin", "coordinator", "approver", "teacher")
-
-
-def school_today() -> date:
-    return datetime.now(ZoneInfo(os.getenv("GISL_TIMEZONE") or "Africa/Lagos")).date()
 
 
 def _term(db: DbSession, actor: Actor, term_id: uuid.UUID | None) -> Term:
@@ -83,7 +78,7 @@ def attendance_for(db: DbSession, term: Term, class_group_id: uuid.UUID) -> dict
 
 @router.get("/attendance")
 def attendance_overview(
-    term_id: uuid.UUID | None = None, actor: Actor = Depends(readers), db: DbSession = Depends(get_db)
+    term_id: uuid.UUID | None = None, actor: Actor = Depends(readers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = _term(db, actor, term_id)
     if actor.has("admin", "coordinator", "approver"):
@@ -106,7 +101,7 @@ def attendance_overview(
                 )
             )
         )
-    today = school_today()
+    today = common.school_today()
     classes = []
     for group in db.scalars(
         select(ClassGroup).where(ClassGroup.id.in_(class_ids)).order_by(ClassGroup.level_order, ClassGroup.name)
@@ -136,7 +131,7 @@ def attendance_overview(
 
 
 def _check_day(term: Term, day: date) -> None:
-    if day > school_today():
+    if day > common.school_today():
         raise invalid("You can't take a register for a future date.")
     if (term.starts_on and day < term.starts_on) or (term.ends_on and day > term.ends_on):
         raise invalid("That date is outside this term's dates.")
@@ -148,7 +143,7 @@ def read_register(
     day: date,
     term_id: uuid.UUID | None = None,
     actor: Actor = Depends(readers),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     term = _term(db, actor, term_id)
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -192,7 +187,7 @@ def save_register(
     day: date,
     body: RegisterBody,
     actor: Actor = Depends(readers),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     term = scoped(db, Term, body.term_id, actor.school_id, "Term")
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -253,7 +248,7 @@ def delete_register(
     class_group_id: uuid.UUID,
     day: date,
     actor: Actor = Depends(require("admin", "coordinator")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Remove a register taken by mistake, for example on a holiday."""
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -272,7 +267,7 @@ def attendance_summary(
     class_group_id: uuid.UUID,
     term_id: uuid.UUID | None = None,
     actor: Actor = Depends(readers),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     term = _term(db, actor, term_id)
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")

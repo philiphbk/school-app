@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
 import uuid
+from datetime import date, datetime
 from typing import Any, TypeVar
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -117,3 +120,8 @@ def pupil_summary(pupil: Pupil) -> dict[str, Any]:
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def school_today() -> date:
+    """Today's date where the school is (GISL_TIMEZONE, default Africa/Lagos)."""
+    return datetime.now(ZoneInfo(os.getenv("GISL_TIMEZONE") or "Africa/Lagos")).date()

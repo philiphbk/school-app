@@ -22,7 +22,7 @@ def _payload(school: School) -> dict:
 
 
 @router.get("/school")
-def read_school(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db)) -> dict:
+def read_school(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     return _payload(db.get(School, actor.school_id))
 
 
@@ -41,7 +41,7 @@ class SchoolBody(BaseModel):
 
 
 @router.put("/school")
-def update_school(body: SchoolBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db)) -> dict:
+def update_school(body: SchoolBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db, scope="function")) -> dict:
     school = db.get(School, actor.school_id)
     email = _clean(body.email)
     if email and "@" not in email:
@@ -61,7 +61,7 @@ class LogoBody(BaseModel):
 
 
 @router.put("/school/logo")
-def upload_logo(body: LogoBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db)) -> dict:
+def upload_logo(body: LogoBody, actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db, scope="function")) -> dict:
     try:
         raw = base64.b64decode(body.data_base64, validate=True)
     except (binascii.Error, ValueError) as error:
@@ -78,7 +78,7 @@ def upload_logo(body: LogoBody, actor: Actor = Depends(require("admin")), db: Db
 
 
 @router.delete("/school/logo")
-def remove_logo(actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db)) -> dict:
+def remove_logo(actor: Actor = Depends(require("admin")), db: DbSession = Depends(get_db, scope="function")) -> dict:
     school = db.get(School, actor.school_id)
     school.logo_png = None
     school.logo_updated_at = None
@@ -87,7 +87,7 @@ def remove_logo(actor: Actor = Depends(require("admin")), db: DbSession = Depend
 
 
 @router.get("/school/logo")
-def read_logo(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db)) -> Response:
+def read_logo(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db, scope="function")) -> Response:
     data = logo_bytes(db, actor.school_id)
     if data is None:
         raise not_found("Logo")

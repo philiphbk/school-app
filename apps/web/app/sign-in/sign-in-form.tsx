@@ -8,6 +8,7 @@ import type { Me } from "@/lib/types";
 function homeFor(me: Me): string {
   if (me.roles.some((r) => r === "admin" || r === "coordinator" || r === "approver")) return "/staff/results";
   if (me.roles.includes("teacher")) return "/staff/marksheets";
+  if (me.roles.includes("bursar")) return "/staff/fees";
   return "/family";
 }
 

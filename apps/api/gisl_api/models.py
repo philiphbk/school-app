@@ -47,7 +47,7 @@ def _created() -> Mapped[datetime]:
 
 # Identity and access -------------------------------------------------------
 
-ROLES = ("admin", "coordinator", "approver", "teacher", "guardian")
+ROLES = ("admin", "coordinator", "approver", "teacher", "bursar", "guardian")
 
 
 class School(Base):
@@ -524,3 +524,144 @@ class AttendanceMark(Base):
         UniqueConstraint("register_id", "pupil_id"),
         CheckConstraint(f"status IN {ATTENDANCE_STATUSES!r}", name="status_known"),
     )
+
+
+# Fees ----------------------------------------------------------------------
+#
+# Money is held as whole kobo. Invoices and payments are separate records;
+# a payment is never edited or deleted. A reversal is a new negative
+# payment linked to the one it cancels.
+
+
+class SchoolCounter(Base):
+    """Gap-free running numbers per school, such as invoice and receipt numbers."""
+
+    __tablename__ = "school_counters"
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(30), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    number: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(120))
+    total_kobo: Mapped[int] = mapped_column(Integer)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    created_by: Mapped[uuid.UUID] = _fk("users.id")
+    created_at: Mapped[datetime] = _created()
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("school_id", "number"),
+        Index("uq_invoice_title_per_term", "pupil_id", "term_id", "title", unique=True, postgresql_where=text("voided_at IS NULL")),
+        CheckConstraint("total_kobo > 0", name="total_positive"),
+    )
+
+
+class InvoiceLine(Base):
+    __tablename__ = "invoice_lines"
+    id: Mapped[uuid.UUID] = _id()
+    invoice_id: Mapped[uuid.UUID] = _fk("invoices.id", ondelete="CASCADE")
+    position: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(String(200))
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("amount_kobo > 0", name="amount_positive"),)
+
+
+PAYMENT_METHODS = ("cash", "transfer", "pos", "cheque", "paystack")
+
+
+class Payment(Base):
+    """Money received (positive) or a reversal of earlier money (negative)."""
+
+    __tablename__ = "payments"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    receipt_number: Mapped[str] = mapped_column(String(30))
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN", server_default="NGN")
+    method: Mapped[str] = mapped_column(String(20))
+    reference: Mapped[str | None] = mapped_column(String(120))
+    provider_reference: Mapped[str | None] = mapped_column(String(120))
+    received_on: Mapped[date] = mapped_column(Date)
+    recorded_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    recorded_at: Mapped[datetime] = _created()
+    note: Mapped[str | None] = mapped_column(Text)
+    reverses_id: Mapped[uuid.UUID | None] = _fk("payments.id", nullable=True)
+    __table_args__ = (
+        UniqueConstraint("school_id", "receipt_number"),
+        # One payment per provider transaction, whichever path records it first.
+        Index("uq_payment_provider_reference", "provider_reference", unique=True, postgresql_where=text("provider_reference IS NOT NULL")),
+        # A payment can be reversed once.
+        Index("uq_payment_reversal", "reverses_id", unique=True, postgresql_where=text("reverses_id IS NOT NULL")),
+        CheckConstraint("amount_kobo <> 0", name="amount_nonzero"),
+        CheckConstraint("(amount_kobo < 0) = (reverses_id IS NOT NULL)", name="negative_only_for_reversal"),
+        CheckConstraint(f"method IN {PAYMENT_METHODS!r}", name="method_known"),
+    )
+
+
+class PaymentAllocation(Base):
+    """How much of a payment settles which invoice. Reversals allocate negatively."""
+
+    __tablename__ = "payment_allocations"
+    id: Mapped[uuid.UUID] = _id()
+    payment_id: Mapped[uuid.UUID] = _fk("payments.id")
+    invoice_id: Mapped[uuid.UUID] = _fk("invoices.id")
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        UniqueConstraint("payment_id", "invoice_id"),
+        CheckConstraint("amount_kobo <> 0", name="amount_nonzero"),
+    )
+
+
+ONLINE_STATUSES = ("initialized", "succeeded", "failed", "abandoned", "mismatch")
+
+
+class OnlinePayment(Base):
+    """A guardian's attempt to pay an invoice through Paystack."""
+
+    __tablename__ = "online_payments"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    invoice_id: Mapped[uuid.UUID] = _fk("invoices.id")
+    user_id: Mapped[uuid.UUID] = _fk("users.id")
+    reference: Mapped[str] = mapped_column(String(120), unique=True)
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN", server_default="NGN")
+    status: Mapped[str] = mapped_column(String(20), default="initialized", server_default="initialized")
+    authorization_url: Mapped[str | None] = mapped_column(String(500))
+    payment_id: Mapped[uuid.UUID | None] = _fk("payments.id", nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _created()
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint("amount_kobo > 0", name="amount_positive"),
+        CheckConstraint(f"status IN {ONLINE_STATUSES!r}", name="status_known"),
+    )
+
+
+class ProviderEvent(Base):
+    """Every webhook received, kept for reconciliation whatever its outcome."""
+
+    __tablename__ = "provider_events"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID | None] = _fk("schools.id", nullable=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    event: Mapped[str] = mapped_column(String(60))
+    reference: Mapped[str | None] = mapped_column(String(120), index=True)
+    amount_kobo: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    signature_valid: Mapped[bool] = mapped_column(Boolean)
+    outcome: Mapped[str] = mapped_column(String(30))
+    detail: Mapped[str | None] = mapped_column(String(500))
+    payload: Mapped[dict] = mapped_column(JSONB)
+    received_at: Mapped[datetime] = _created()

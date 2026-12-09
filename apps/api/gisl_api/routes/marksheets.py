@@ -108,7 +108,7 @@ def sheet_summary(db: DbSession, sheet: Marksheet, actor: Actor) -> dict[str, An
 def list_marksheets(
     term_id: uuid.UUID | None = None,
     actor: Actor = Depends(staff),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     term = (
         scoped(db, Term, term_id, actor.school_id, "Term")
@@ -143,7 +143,7 @@ def list_marksheets(
 
 @router.get("/marksheets/{marksheet_id}")
 def get_marksheet(
-    marksheet_id: uuid.UUID, actor: Actor = Depends(staff), db: DbSession = Depends(get_db)
+    marksheet_id: uuid.UUID, actor: Actor = Depends(staff), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     sheet = load_marksheet(db, actor, marksheet_id)
     term = db.get(Term, sheet.term_id)
@@ -240,7 +240,7 @@ def save_scores(
     marksheet_id: uuid.UUID,
     body: SaveBody,
     actor: Actor = Depends(staff),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     sheet = load_marksheet(db, actor, marksheet_id)
     sheet = _lock(db, sheet.id)
@@ -341,7 +341,7 @@ def _import_summary(plan: list[dict]) -> dict[str, int]:
 
 @router.post("/marksheets/{marksheet_id}/import/preview")
 def preview_import(
-    marksheet_id: uuid.UUID, body: ImportBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db)
+    marksheet_id: uuid.UUID, body: ImportBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     sheet = load_marksheet(db, actor, marksheet_id)
     policy = to_policy(db.get(GradePolicyVersion, sheet.policy_version_id))
@@ -351,7 +351,7 @@ def preview_import(
 
 @router.post("/marksheets/{marksheet_id}/import/apply")
 def apply_import(
-    marksheet_id: uuid.UUID, body: ImportBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db)
+    marksheet_id: uuid.UUID, body: ImportBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     sheet = load_marksheet(db, actor, marksheet_id)
     sheet = _lock(db, sheet.id)
@@ -398,7 +398,7 @@ class VersionBody(BaseModel):
 
 @router.post("/marksheets/{marksheet_id}/submit")
 def submit_marksheet(
-    marksheet_id: uuid.UUID, body: VersionBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db)
+    marksheet_id: uuid.UUID, body: VersionBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     sheet = load_marksheet(db, actor, marksheet_id)
     sheet = _lock(db, sheet.id)
@@ -428,7 +428,7 @@ def submit_marksheet(
 def adopt_current_policy(
     marksheet_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Move an unapproved marksheet to the school's latest grading policy."""
     sheet = _lock(db, scoped(db, Marksheet, marksheet_id, actor.school_id, "Marksheet").id)
@@ -461,7 +461,7 @@ def get_comments(
     term_id: uuid.UUID,
     class_group_id: uuid.UUID,
     actor: Actor = Depends(staff),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     term = scoped(db, Term, term_id, actor.school_id, "Term")
     scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -504,7 +504,7 @@ class CommentsBody(BaseModel):
 
 
 @router.put("/comments")
-def save_comments(body: CommentsBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db)) -> dict:
+def save_comments(body: CommentsBody, actor: Actor = Depends(staff), db: DbSession = Depends(get_db, scope="function")) -> dict:
     term = scoped(db, Term, body.term_id, actor.school_id, "Term")
     scoped(db, ClassGroup, body.class_group_id, actor.school_id, "Class")
     teacher_ok = actor.has("admin", "coordinator") or is_class_teacher(db, actor, term.id, body.class_group_id)

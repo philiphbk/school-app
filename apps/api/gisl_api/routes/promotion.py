@@ -101,12 +101,12 @@ def _plan(db: DbSession, actor: Actor, body: PromotionBody) -> dict[str, Any]:
 
 
 @router.post("/promotion/preview")
-def preview(body: PromotionBody, actor: Actor = Depends(viewers), db: DbSession = Depends(get_db)) -> dict:
+def preview(body: PromotionBody, actor: Actor = Depends(viewers), db: DbSession = Depends(get_db, scope="function")) -> dict:
     return _plan(db, actor, body)
 
 
 @router.post("/promotion/execute", status_code=201)
-def execute(body: PromotionBody, actor: Actor = Depends(promoters), db: DbSession = Depends(get_db)) -> dict:
+def execute(body: PromotionBody, actor: Actor = Depends(promoters), db: DbSession = Depends(get_db, scope="function")) -> dict:
     plan = _plan(db, actor, body)
     if plan["already_executed"]:
         raise conflict(f"Promotion from {plan['from_year']['name']} has already run.")
@@ -149,7 +149,7 @@ def execute(body: PromotionBody, actor: Actor = Depends(promoters), db: DbSessio
 
 
 @router.get("/promotion/runs")
-def runs(actor: Actor = Depends(viewers), db: DbSession = Depends(get_db)) -> list[dict]:
+def runs(actor: Actor = Depends(viewers), db: DbSession = Depends(get_db, scope="function")) -> list[dict]:
     rows = db.execute(
         select(PromotionRun, User.full_name)
         .join(User, User.id == PromotionRun.executed_by)

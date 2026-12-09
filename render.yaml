@@ -37,6 +37,24 @@ services:
         fromDatabase:
           name: gisl-db
           property: connectionString
+      # See "Settings" in docs/new-stack.md. Values marked sync: false are
+      # entered in the Render dashboard and never committed.
+      - key: GISL_PUBLIC_URL
+        sync: false
+      - key: GISL_TIMEZONE
+        value: Africa/Lagos
+      - key: GISL_MAIL_BACKEND
+        value: disabled
+      - key: GISL_MAIL_FROM
+        sync: false
+      - key: GISL_SMTP_HOST
+        sync: false
+      - key: GISL_SMTP_USERNAME
+        sync: false
+      - key: GISL_SMTP_PASSWORD
+        sync: false
+      - key: GISL_PAYSTACK_SECRET_KEY
+        sync: false
 
 databases:
   - name: gisl-db

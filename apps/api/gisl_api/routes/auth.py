@@ -61,7 +61,7 @@ def me_payload(db: DbSession, actor: Actor) -> dict:
 
 
 @router.post("/auth/login")
-def login(body: LoginBody, response: Response, db: DbSession = Depends(get_db)) -> dict:
+def login(body: LoginBody, response: Response, db: DbSession = Depends(get_db, scope="function")) -> dict:
     email = normalize_email(body.email)
     failed = HTTPException(status.HTTP_401_UNAUTHORIZED, "Check your email and password and try again.")
     if login_blocked(db, email):
@@ -116,13 +116,13 @@ def login(body: LoginBody, response: Response, db: DbSession = Depends(get_db)) 
 
 
 @router.post("/auth/logout")
-def logout(request: Request, response: Response, db: DbSession = Depends(get_db)) -> dict:
+def logout(request: Request, response: Response, db: DbSession = Depends(get_db, scope="function")) -> dict:
     end_session(db, request, response)
     return {"status": "signed_out"}
 
 
 @router.get("/auth/me")
-def me(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db)) -> dict:
+def me(actor: Actor = Depends(current_actor), db: DbSession = Depends(get_db, scope="function")) -> dict:
     return me_payload(db, actor)
 
 
@@ -136,7 +136,7 @@ def change_password(
     body: PasswordBody,
     response: Response,
     actor: Actor = Depends(current_actor),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     if not verify_password(body.current_password, actor.user.password_hash):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your current password is incorrect.")
@@ -167,7 +167,7 @@ def _open_invitation(db: DbSession, token: str) -> Invitation:
 
 
 @router.get("/invitations/{token}")
-def read_invitation(token: str, db: DbSession = Depends(get_db)) -> dict:
+def read_invitation(token: str, db: DbSession = Depends(get_db, scope="function")) -> dict:
     invitation = _open_invitation(db, token)
     school = db.get(School, invitation.school_id)
     existing = db.scalar(
@@ -190,7 +190,7 @@ class AcceptBody(BaseModel):
 
 @router.post("/invitations/{token}/accept")
 def accept_invitation(
-    token: str, body: AcceptBody, response: Response, db: DbSession = Depends(get_db)
+    token: str, body: AcceptBody, response: Response, db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     invitation = _open_invitation(db, token)
     user = db.scalar(select(User).where(User.email == invitation.email))
@@ -366,7 +366,7 @@ class ResetRequestBody(BaseModel):
 
 
 @router.post("/auth/password-reset", status_code=202)
-def request_password_reset(body: ResetRequestBody, db: DbSession = Depends(get_db)) -> dict:
+def request_password_reset(body: ResetRequestBody, db: DbSession = Depends(get_db, scope="function")) -> dict:
     """Always answers the same way, so it can't reveal who has an account."""
     if not mailer.enabled():
         return {"status": "unavailable"}
@@ -417,7 +417,7 @@ def _open_reset(db: DbSession, token: str) -> PasswordReset:
 
 
 @router.get("/auth/password-reset/{token}")
-def read_password_reset(token: str, db: DbSession = Depends(get_db)) -> dict:
+def read_password_reset(token: str, db: DbSession = Depends(get_db, scope="function")) -> dict:
     reset = _open_reset(db, token)
     return {"email": db.get(User, reset.user_id).email}
 
@@ -427,7 +427,7 @@ class ResetBody(BaseModel):
 
 
 @router.post("/auth/password-reset/{token}")
-def complete_password_reset(token: str, body: ResetBody, db: DbSession = Depends(get_db)) -> dict:
+def complete_password_reset(token: str, body: ResetBody, db: DbSession = Depends(get_db, scope="function")) -> dict:
     reset = _open_reset(db, token)
     validate_new_password(body.password)
     user = db.get(User, reset.user_id)

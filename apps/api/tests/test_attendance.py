@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from gisl_api.routes import attendance as attendance_module
+from gisl_api import common as attendance_module
 from tests.journey import complete_class
 
 

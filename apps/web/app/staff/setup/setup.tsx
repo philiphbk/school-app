@@ -450,6 +450,7 @@ export function Setup() {
               <option value="teacher">Teacher</option>
               <option value="approver">Approver (headteacher)</option>
               <option value="coordinator">Results coordinator</option>
+              <option value="bursar">Bursar (fees)</option>
               {has("admin") && <option value="admin">Administrator</option>}
             </select>
           </div>

@@ -19,7 +19,12 @@ def _sessionmaker_for(url: str) -> sessionmaker[Session]:
 
 
 def get_db() -> Iterator[Session]:
-    """One transaction per request: committed on success, rolled back on error."""
+    """One transaction per request: committed on success, rolled back on error.
+
+    Always use Depends(get_db, scope="function"): the commit then happens
+    before the response is sent, so a client that hears "saved" can read it
+    straight back, and a failed commit is an error rather than a lost write.
+    """
     url = database_url()
     if not url:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Service unavailable")

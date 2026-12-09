@@ -235,7 +235,7 @@ def releases_for(db: DbSession, term_id: uuid.UUID, class_group_id: uuid.UUID) -
 
 @router.get("/results")
 def results_overview(
-    term_id: uuid.UUID | None = None, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)
+    term_id: uuid.UUID | None = None, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = (
         scoped(db, Term, term_id, actor.school_id, "Term")
@@ -292,7 +292,7 @@ def review_class(
     class_group_id: uuid.UUID,
     term_id: uuid.UUID,
     actor: Actor = Depends(reviewers),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     term = scoped(db, Term, term_id, actor.school_id, "Term")
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -338,7 +338,7 @@ class ReturnBody(BaseModel):
 
 @router.post("/marksheets/{marksheet_id}/return")
 def return_marksheet(
-    marksheet_id: uuid.UUID, body: ReturnBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db)
+    marksheet_id: uuid.UUID, body: ReturnBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     sheet = scoped(db, Marksheet, marksheet_id, actor.school_id, "Marksheet")
     sheet = db.scalar(select(Marksheet).where(Marksheet.id == sheet.id).with_for_update())
@@ -361,7 +361,7 @@ class ApproveBody(BaseModel):
 
 @router.post("/results/{class_group_id}/approve", status_code=201)
 def approve_class(
-    class_group_id: uuid.UUID, body: ApproveBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db)
+    class_group_id: uuid.UUID, body: ApproveBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = scoped(db, Term, body.term_id, actor.school_id, "Term")
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -439,7 +439,7 @@ def _guardian_coverage(db: DbSession, pupil_ids: list[uuid.UUID]) -> tuple[int, 
 
 
 @router.get("/releases/{release_id}")
-def get_release(release_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)) -> dict:
+def get_release(release_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")) -> dict:
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
     pupil_ids = list(
         db.scalars(select(PublishedPupilReport.pupil_id).where(PublishedPupilReport.release_id == release.id))
@@ -462,7 +462,7 @@ class PublishBody(BaseModel):
 
 @router.post("/releases/{release_id}/publish")
 def publish_release(
-    release_id: uuid.UUID, body: PublishBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db)
+    release_id: uuid.UUID, body: PublishBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
     release = db.scalar(select(ReportRelease).where(ReportRelease.id == release.id).with_for_update())
@@ -551,7 +551,7 @@ def _notify_guardians(db: DbSession, release: ReportRelease, pupil_ids: list[uui
 
 @router.post("/releases/{release_id}/withdraw")
 def withdraw_release(
-    release_id: uuid.UUID, body: ReturnBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db)
+    release_id: uuid.UUID, body: ReturnBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     """Cancel an approved set before release; its marksheets go back to review."""
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
@@ -579,7 +579,7 @@ class CorrectionBody(BaseModel):
 
 @router.post("/results/{class_group_id}/corrections")
 def open_correction(
-    class_group_id: uuid.UUID, body: CorrectionBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db)
+    class_group_id: uuid.UUID, body: CorrectionBody, actor: Actor = Depends(approvers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     term = scoped(db, Term, body.term_id, actor.school_id, "Term")
     group = scoped(db, ClassGroup, class_group_id, actor.school_id, "Class")
@@ -615,7 +615,7 @@ def preview_report(
     term_id: uuid.UUID,
     pupil_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Live, unpublished report computed from the current saved marks."""
     term = scoped(db, Term, term_id, actor.school_id, "Term")
@@ -642,7 +642,7 @@ def preview_report(
 def release_reports(
     release_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> dict:
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
     if not _staff_can_view_class(db, actor, release.term_id, release.class_group_id):
@@ -659,7 +659,7 @@ def release_reports(
 
 @router.get("/releases/{release_id}/export.csv")
 def export_release(
-    release_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)
+    release_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")
 ) -> Response:
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
     rows = sorted(
@@ -697,7 +697,7 @@ def export_release(
 
 
 @router.get("/pupils/{pupil_id}/history")
-def pupil_history(pupil_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)) -> dict:
+def pupil_history(pupil_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")) -> dict:
     """Every report revision ever approved for the pupil, newest first."""
     pupil = scoped(db, Pupil, pupil_id, actor.school_id, "Pupil")
     rows = db.execute(
@@ -737,7 +737,7 @@ def pupil_history(pupil_id: uuid.UUID, actor: Actor = Depends(reviewers), db: Db
 
 @router.get("/pupil-reports/{report_id}")
 def staff_pupil_report(
-    report_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)
+    report_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")
 ) -> dict:
     report = db.get(PublishedPupilReport, report_id)
     release = db.get(ReportRelease, report.release_id) if report else None
@@ -752,7 +752,7 @@ def _meta(release: ReportRelease) -> pdf.ReportMeta:
 
 @router.get("/pupil-reports/{report_id}/pdf")
 def staff_pupil_report_pdf(
-    report_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)
+    report_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db, scope="function")
 ) -> Response:
     report = db.get(PublishedPupilReport, report_id)
     release = db.get(ReportRelease, report.release_id) if report else None
@@ -770,7 +770,7 @@ def staff_pupil_report_pdf(
 def release_pdf(
     release_id: uuid.UUID,
     actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
-    db: DbSession = Depends(get_db),
+    db: DbSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Every report in a release as one printable PDF, a page per pupil."""
     release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")

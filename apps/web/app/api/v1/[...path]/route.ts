@@ -6,7 +6,8 @@ import { apiBaseUrl } from "@/lib/api-base";
 // same-origin route. School rules stay in FastAPI; this layer forwards the
 // request, refuses cross-site state changes and keeps responses uncached.
 
-const FORWARD_REQUEST_HEADERS = ["content-type", "cookie", "x-csrf-token", "accept"];
+// x-paystack-signature lets the signed Paystack webhook reach the API through this route.
+const FORWARD_REQUEST_HEADERS = ["content-type", "cookie", "x-csrf-token", "accept", "x-paystack-signature"];
 const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition"];
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 

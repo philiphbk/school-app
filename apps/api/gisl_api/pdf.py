@@ -105,7 +105,11 @@ def _score(line: dict[str, Any], key: str | None) -> str:
 
 
 def _header(report: dict[str, Any], logo: bytes | None, st: dict[str, ParagraphStyle]) -> list:
-    school = report.get("school") or {}
+    term = report["term"]
+    return _letterhead(report.get("school") or {}, logo, f"TERMINAL REPORT · {term['name']}, {term['academic_year']}", st)
+
+
+def _letterhead(school: dict[str, Any], logo: bytes | None, heading: str, st: dict[str, ParagraphStyle]) -> list:
     text = [_p(school.get("name"), st["school"])]
     if school.get("tagline"):
         text.append(_p(school["tagline"].upper(), st["tagline"]))
@@ -120,9 +124,8 @@ def _header(report: dict[str, Any], logo: bytes | None, st: dict[str, ParagraphS
     else:
         head = Table([[text]], colWidths=[None])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
-    term = report["term"]
     title = Table(
-        [[_p(f"TERMINAL REPORT · {term['name']}, {term['academic_year']}".upper(), st["title"])]],
+        [[_p(heading.upper(), st["title"])]],
         colWidths=[None],
     )
     title.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), BRAND), ("TOPPADDING", (0, 0), (-1, -1), 4)]))
@@ -358,6 +361,68 @@ def render(reports: list[tuple[dict[str, Any], ReportMeta]], logo: bytes | None,
         story.extend(_story(report, meta, logo, st))
     if not story:
         story.append(_p("No reports.", st["base"]))
+    doc.build(story)
+    return buffer.getvalue()
+
+
+def render_receipt(data: dict[str, Any], logo: bytes | None) -> bytes:
+    """A one-page A5-width receipt for a payment or a reversal."""
+    _fonts()
+    st = _styles()
+    buffer = io.BytesIO()
+    reversal = bool(data.get("reverses"))
+    doc = _Doc(buffer, f"Receipt {data['receipt_number']}")
+    heading = "REVERSAL OF PAYMENT" if reversal else "OFFICIAL RECEIPT"
+    story: list = [_Mark("REVERSED" if data.get("reversed_by") else None)]
+    story.extend(_letterhead(data.get("school") or {}, logo, heading, st))
+    items = [
+        ("Receipt no.", data["receipt_number"]),
+        ("Date", data["received_on"]),
+        ("Pupil", data["pupil"]["name"]),
+        ("Admission no.", data["pupil"].get("admission_number")),
+        ("Amount", data["amount"]),
+        ("Method", data["method"]),
+    ]
+    if data.get("reference"):
+        items.append(("Reference", data["reference"]))
+    if data.get("reverses"):
+        items.append(("Reverses receipt", data["reverses"]))
+    if data.get("reversed_by"):
+        items.append(("Reversed by", data["reversed_by"]))
+    rows = [[_p(label, st["label"]), _p(value, st["value"])] for label, value in items]
+    table = Table(rows, colWidths=[40 * mm, None])
+    table.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+            ]
+        )
+    )
+    story += [table, Spacer(0, 5 * mm)]
+    allocations = data.get("allocations") or []
+    if allocations:
+        story.append(_p("Applied to", st["h3"]))
+        lines = [[_p("Invoice", st["head"]), _p("Amount", st["head"])]]
+        lines += [[_p(label, st["cell"]), _p(amount, st["cell"])] for label, amount in allocations]
+        if data.get("unallocated"):
+            lines.append([_p("Held as credit", st["cell"]), _p(data["unallocated"], st["cell"])])
+        alloc = Table(lines, colWidths=[None, 40 * mm])
+        alloc.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.8, BRAND),
+                    ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
+                ]
+            )
+        )
+        story += [alloc, Spacer(0, 5 * mm)]
+    if data.get("note"):
+        story.append(_p(f"Note: {data['note']}", st["base"]))
+        story.append(Spacer(0, 4 * mm))
+    story.append(_p("Thank you. Please keep this receipt for your records.", st["small"]))
     doc.build(story)
     return buffer.getvalue()
 

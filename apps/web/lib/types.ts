@@ -1,4 +1,4 @@
-export type Role = "admin" | "coordinator" | "approver" | "teacher" | "guardian";
+export type Role = "admin" | "coordinator" | "approver" | "teacher" | "bursar" | "guardian";
 
 export type Me = {
   user: { id: string; email: string; full_name: string };
@@ -143,3 +143,41 @@ export type Delivery = {
 };
 
 export type InvitationResult = { id: string; token: string; expires_at: string; emailed: boolean; email: string };
+
+export type InvoiceInfo = {
+  id: string;
+  number: string;
+  title: string;
+  term: string | null;
+  term_id: string;
+  total_kobo: number;
+  paid_kobo: number;
+  balance_kobo: number;
+  due_on: string | null;
+  created_at: string;
+  voided: boolean;
+  void_reason: string | null;
+  lines: { description: string; amount_kobo: number }[];
+};
+
+export type PaymentInfo = {
+  id: string;
+  receipt_number: string;
+  amount_kobo: number;
+  method: string;
+  reference: string | null;
+  received_on: string;
+  recorded_at: string;
+  recorded_by?: string;
+  note: string | null;
+  is_reversal: boolean;
+  reversed: boolean;
+  allocations: { invoice_number: string | null; amount_kobo: number }[];
+};
+
+export type FeeAccount = {
+  invoices: InvoiceInfo[];
+  payments: PaymentInfo[];
+  balance_kobo: number;
+  credit_kobo: number;
+};

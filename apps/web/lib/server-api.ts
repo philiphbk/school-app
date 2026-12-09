@@ -27,7 +27,7 @@ export async function serverApi<T>(path: string): Promise<{ status: number; data
   }
 }
 
-export const STAFF_ROLES = ["admin", "coordinator", "approver", "teacher"] as const;
+export const STAFF_ROLES = ["admin", "coordinator", "approver", "teacher", "bursar"] as const;
 
 export function isStaff(me: Me): boolean {
   return me.roles.some((r) => (STAFF_ROLES as readonly string[]).includes(r));
@@ -38,6 +38,7 @@ export function homeFor(me: Me): string {
     return "/staff/results";
   }
   if (me.roles.includes("teacher")) return "/staff/marksheets";
+  if (me.roles.includes("bursar")) return "/staff/fees";
   return "/family";
 }
 
