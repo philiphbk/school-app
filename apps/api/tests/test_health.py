@@ -85,9 +85,10 @@ def test_readiness_rejects_unexpected_schema_revision(monkeypatch):
     _alembic("upgrade", "head")
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+        (original,) = connection.execute("SELECT version_num FROM alembic_version").fetchone()
         connection.execute("UPDATE alembic_version SET version_num = 'unknown'")
         try:
             assert client.get("/health/ready").status_code == 503
         finally:
-            connection.execute("DELETE FROM alembic_version")
-    _alembic("upgrade", "head")
+            connection.execute("UPDATE alembic_version SET version_num = %s", (original,))
+    assert client.get("/health/ready").status_code == 200

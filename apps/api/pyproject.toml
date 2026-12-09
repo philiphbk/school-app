@@ -17,8 +17,17 @@ package = false
 dev = [
     "httpx2>=2.18,<3",
     "pytest>=9.2,<10",
+    "ruff>=0.14,<1",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "I"]
+ignore = ["B008"]  # FastAPI's Depends() in defaults is intended

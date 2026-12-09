@@ -1,0 +1,435 @@
+"""Database tables for the results-first product.
+
+Every school-owned row carries school_id. Access checks in the API always
+filter by the school of the signed-in membership.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _id() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _fk(target: str, *, nullable: bool = False, ondelete: str = "RESTRICT") -> Mapped:
+    return mapped_column(
+        UUID(as_uuid=True), ForeignKey(target, ondelete=ondelete), nullable=nullable, index=True
+    )
+
+
+def _created() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# Identity and access -------------------------------------------------------
+
+ROLES = ("admin", "coordinator", "approver", "teacher", "guardian")
+
+
+class School(Base):
+    __tablename__ = "schools"
+    id: Mapped[uuid.UUID] = _id()
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    created_at: Mapped[datetime] = _created()
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = _id()
+    email: Mapped[str] = mapped_column(String(320))
+    full_name: Mapped[str] = mapped_column(String(200))
+    password_hash: Mapped[str | None] = mapped_column(String(300))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    created_at: Mapped[datetime] = _created()
+    __table_args__ = (Index("uq_users_email_lower", func.lower(email), unique=True),)
+
+
+class SchoolMembership(Base):
+    __tablename__ = "school_memberships"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    user_id: Mapped[uuid.UUID] = _fk("users.id")
+    role: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = _created()
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint(f"role IN {ROLES!r}", name="role_known"),
+        Index(
+            "uq_active_membership",
+            "school_id",
+            "user_id",
+            "role",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+    )
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = _fk("users.id", ondelete="CASCADE")
+    school_id: Mapped[uuid.UUID] = _fk("schools.id", ondelete="CASCADE")
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    id: Mapped[uuid.UUID] = _id()
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    succeeded: Mapped[bool] = mapped_column(Boolean)
+    attempted_at: Mapped[datetime] = _created()
+
+
+class Invitation(Base):
+    """Single-use invitation. Guardian invitations name the pupil to link."""
+
+    __tablename__ = "invitations"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    email: Mapped[str] = mapped_column(String(320))
+    full_name: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(20))
+    pupil_id: Mapped[uuid.UUID | None] = _fk("pupils.id", nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[uuid.UUID] = _fk("users.id")
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint(f"role IN {ROLES!r}", name="role_known"),
+        CheckConstraint("role <> 'guardian' OR pupil_id IS NOT NULL", name="guardian_has_pupil"),
+    )
+
+
+class GuardianPupilLink(Base):
+    __tablename__ = "guardian_pupil_links"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    user_id: Mapped[uuid.UUID] = _fk("users.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    relationship: Mapped[str | None] = mapped_column(String(60))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID] = _fk("users.id")
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index(
+            "uq_active_guardian_link",
+            "user_id",
+            "pupil_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+    )
+
+
+# Academic records ----------------------------------------------------------
+
+
+class AcademicYear(Base):
+    __tablename__ = "academic_years"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    name: Mapped[str] = mapped_column(String(40))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    __table_args__ = (
+        UniqueConstraint("school_id", "name"),
+        CheckConstraint("starts_on < ends_on", name="dates_ordered"),
+    )
+
+
+class Term(Base):
+    __tablename__ = "terms"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    academic_year_id: Mapped[uuid.UUID] = _fk("academic_years.id")
+    number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(40))
+    is_current: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    __table_args__ = (
+        UniqueConstraint("academic_year_id", "number"),
+        CheckConstraint("number BETWEEN 1 AND 3", name="number_range"),
+        Index(
+            "uq_one_current_term",
+            "school_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+
+
+class ClassGroup(Base):
+    __tablename__ = "class_groups"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    name: Mapped[str] = mapped_column(String(80))
+    level_order: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    __table_args__ = (UniqueConstraint("school_id", "name"),)
+
+
+class Pupil(Base):
+    __tablename__ = "pupils"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    admission_number: Mapped[str] = mapped_column(String(40))
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    other_names: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    created_at: Mapped[datetime] = _created()
+    __table_args__ = (
+        UniqueConstraint("school_id", "admission_number"),
+        CheckConstraint(
+            "status IN ('active', 'withdrawn', 'graduated')", name="status_known"
+        ),
+    )
+
+
+class Enrollment(Base):
+    """A pupil's class for one academic year. Past years are never rewritten."""
+
+    __tablename__ = "enrollments"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    academic_year_id: Mapped[uuid.UUID] = _fk("academic_years.id")
+    class_group_id: Mapped[uuid.UUID] = _fk("class_groups.id")
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    __table_args__ = (
+        UniqueConstraint("pupil_id", "academic_year_id"),
+        CheckConstraint("status IN ('active', 'withdrawn')", name="status_known"),
+    )
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    name: Mapped[str] = mapped_column(String(100))
+    display_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    __table_args__ = (UniqueConstraint("school_id", "name"),)
+
+
+class TeacherAssignment(Base):
+    """A teacher is assigned a class for a term: all subjects or one subject."""
+
+    __tablename__ = "teacher_assignments"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    class_group_id: Mapped[uuid.UUID] = _fk("class_groups.id")
+    user_id: Mapped[uuid.UUID] = _fk("users.id")
+    subject_id: Mapped[uuid.UUID | None] = _fk("subjects.id", nullable=True)
+    is_class_teacher: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "term_id", "class_group_id", "user_id", "subject_id", postgresql_nulls_not_distinct=True
+        ),
+    )
+
+
+# Marking and reports -------------------------------------------------------
+
+
+class GradePolicyVersion(Base):
+    """Immutable once used. A change creates the next version."""
+
+    __tablename__ = "grade_policy_versions"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    version: Mapped[int] = mapped_column(Integer)
+    components: Mapped[list] = mapped_column(JSONB)
+    bands: Mapped[list] = mapped_column(JSONB)
+    absent_counts_as_zero: Mapped[bool] = mapped_column(Boolean)
+    pass_mark: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    created_at: Mapped[datetime] = _created()
+    __table_args__ = (UniqueConstraint("school_id", "version"),)
+
+
+MARKSHEET_STATUSES = ("draft", "submitted", "returned", "approved")
+
+
+class Marksheet(Base):
+    __tablename__ = "marksheets"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    class_group_id: Mapped[uuid.UUID] = _fk("class_groups.id")
+    subject_id: Mapped[uuid.UUID] = _fk("subjects.id")
+    policy_version_id: Mapped[uuid.UUID] = _fk("grade_policy_versions.id")
+    status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[datetime] = _created()
+    updated_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    return_reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("term_id", "class_group_id", "subject_id"),
+        CheckConstraint(f"status IN {MARKSHEET_STATUSES!r}", name="status_known"),
+    )
+
+
+class Score(Base):
+    """One pupil's marks on one marksheet.
+
+    status entered: components holds every component as a decimal string.
+    status absent or exempt: components is empty. No row means missing.
+    """
+
+    __tablename__ = "scores"
+    id: Mapped[uuid.UUID] = _id()
+    marksheet_id: Mapped[uuid.UUID] = _fk("marksheets.id", ondelete="CASCADE")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    status: Mapped[str] = mapped_column(String(20))
+    components: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    __table_args__ = (
+        UniqueConstraint("marksheet_id", "pupil_id"),
+        CheckConstraint("status IN ('entered', 'absent', 'exempt')", name="status_known"),
+    )
+
+
+class ReportComment(Base):
+    __tablename__ = "report_comments"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    class_teacher_comment: Mapped[str | None] = mapped_column(Text)
+    head_comment: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("term_id", "pupil_id"),)
+
+
+RELEASE_STATUSES = ("approved", "published", "superseded", "withdrawn")
+
+
+class ReportRelease(Base):
+    """An approved, immutable set of reports for one class and term."""
+
+    __tablename__ = "report_releases"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    class_group_id: Mapped[uuid.UUID] = _fk("class_groups.id")
+    revision: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20))
+    policy_version_id: Mapped[uuid.UUID] = _fk("grade_policy_versions.id")
+    template_version: Mapped[str] = mapped_column(String(20))
+    approved_by: Mapped[uuid.UUID] = _fk("users.id")
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    supersedes_id: Mapped[uuid.UUID | None] = _fk("report_releases.id", nullable=True)
+    correction_reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("term_id", "class_group_id", "revision"),
+        CheckConstraint(f"status IN {RELEASE_STATUSES!r}", name="status_known"),
+        Index(
+            "uq_one_published_release",
+            "term_id",
+            "class_group_id",
+            unique=True,
+            postgresql_where=text("status = 'published'"),
+        ),
+        Index(
+            "uq_one_pending_release",
+            "term_id",
+            "class_group_id",
+            unique=True,
+            postgresql_where=text("status = 'approved'"),
+        ),
+    )
+
+
+class PublishedPupilReport(Base):
+    """The frozen report for one pupil in a release. Never updated."""
+
+    __tablename__ = "pupil_reports"
+    id: Mapped[uuid.UUID] = _id()
+    release_id: Mapped[uuid.UUID] = _fk("report_releases.id")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    payload: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _created()
+    __table_args__ = (UniqueConstraint("release_id", "pupil_id"),)
+
+
+class ReportAcknowledgment(Base):
+    __tablename__ = "report_acknowledgments"
+    id: Mapped[uuid.UUID] = _id()
+    pupil_report_id: Mapped[uuid.UUID] = _fk("pupil_reports.id")
+    user_id: Mapped[uuid.UUID] = _fk("users.id")
+    acknowledged_at: Mapped[datetime] = _created()
+    __table_args__ = (UniqueConstraint("pupil_report_id", "user_id"),)
+
+
+# Operations ----------------------------------------------------------------
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    actor_user_id: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True)
+    action: Mapped[str] = mapped_column(String(60))
+    entity_type: Mapped[str] = mapped_column(String(40))
+    entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    details: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = _created()
+
+
+class ImportBatch(Base):
+    __tablename__ = "import_batches"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    kind: Mapped[str] = mapped_column(String(20))
+    file_name: Mapped[str | None] = mapped_column(String(200))
+    summary: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _fk("users.id")
+    created_at: Mapped[datetime] = _created()
+
+
+class PromotionRun(Base):
+    """A reviewed promotion from one academic year to the next. Runs once."""
+
+    __tablename__ = "promotion_runs"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    from_year_id: Mapped[uuid.UUID] = _fk("academic_years.id")
+    to_year_id: Mapped[uuid.UUID] = _fk("academic_years.id")
+    plan: Mapped[dict] = mapped_column(JSONB)
+    executed_by: Mapped[uuid.UUID] = _fk("users.id")
+    executed_at: Mapped[datetime] = _created()
+    __table_args__ = (UniqueConstraint("school_id", "from_year_id"),)

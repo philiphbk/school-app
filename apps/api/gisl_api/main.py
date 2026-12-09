@@ -2,15 +2,54 @@ import logging
 from functools import cache
 from pathlib import Path
 
+import psycopg
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi import FastAPI, Response, status
-import psycopg
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from gisl_api.database import database_url
+from gisl_api.routes import auth, family, marksheets, promotion, results, setup
 
-app = FastAPI(title="GISL Schools API", version="0.1.0")
+app = FastAPI(title="GISL Schools API", version="0.5.0", docs_url=None, redoc_url=None)
 logger = logging.getLogger(__name__)
+
+for module in (auth, setup, marksheets, results, family, promotion):
+    app.include_router(module.router, prefix="/v1")
+
+
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Every error has a plain-language message; some add structured detail."""
+    detail = exc.detail
+    body = dict(detail) if isinstance(detail, dict) else {"message": str(detail)}
+    return JSONResponse(body, status_code=exc.status_code, headers={**NO_STORE, **(exc.headers or {})})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    fields = [
+        {"field": ".".join(str(p) for p in err["loc"][1:]), "message": err["msg"]}
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        {"message": "Some details need correcting.", "fields": fields},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        headers=NO_STORE,
+    )
+
+
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/v1/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 

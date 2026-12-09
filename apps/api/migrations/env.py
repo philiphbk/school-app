@@ -4,14 +4,13 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from gisl_api.database import database_url, sqlalchemy_url
+from gisl_api.models import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Table metadata arrives with the first school schema. Until then,
-# revisions are written by hand.
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def _url() -> str:
