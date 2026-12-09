@@ -79,6 +79,7 @@ main { padding-block: var(--s4) var(--s6); }
 .grid-2 { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
 .muted { color: var(--muted); }
 .small { font-size: .875rem; }
+.error-text { color: var(--error); font-weight: 600; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: var(--s3); }
 .panel > h2 + * { margin-top: var(--s2); }

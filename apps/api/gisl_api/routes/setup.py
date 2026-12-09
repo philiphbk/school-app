@@ -11,6 +11,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
+from gisl_api import mailer, outbox
 from gisl_api.common import (
     audit,
     cohort,
@@ -31,6 +32,7 @@ from gisl_api.models import (
     ImportBatch,
     Invitation,
     Marksheet,
+    OutboxMessage,
     Pupil,
     SchoolMembership,
     Subject,
@@ -39,8 +41,8 @@ from gisl_api.models import (
     User,
 )
 from gisl_api.reporting import validate_policy
-from gisl_api.routes.auth import create_invitation
-from gisl_api.security import Actor, now, require, revoke_user_sessions
+from gisl_api.routes.auth import create_invitation, invitation_payload, resend_invitation
+from gisl_api.security import Actor, forbidden, now, require, revoke_user_sessions
 
 router = APIRouter(tags=["setup"])
 setup_actor = require("admin", "coordinator")
@@ -124,6 +126,7 @@ def setup_overview(actor: Actor = Depends(setup_actor), db: DbSession = Depends(
             Invitation.expires_at > now(),
         )
     ).all()
+    deliveries = outbox.latest_for(db, [i.id for i in invitations])
 
     term = current_term(db, sid)
     assignments = []
@@ -197,9 +200,11 @@ def setup_overview(actor: Actor = Depends(setup_actor), db: DbSession = Depends(
                 "full_name": i.full_name,
                 "role": i.role,
                 "expires_at": i.expires_at.isoformat(),
+                "delivery": outbox.delivery_summary(deliveries.get(i.id)),
             }
             for i in invitations
         ],
+        "email_enabled": mailer.enabled(),
         "assignments": assignments,
         "marksheets": marksheets,
     }
@@ -510,10 +515,10 @@ def invite_staff(
         raise invalid("Only an administrator can invite another administrator.")
     if "@" not in body.email:
         raise invalid("Enter a valid email address.")
-    invitation, token = create_invitation(
+    invitation, token, emailed = create_invitation(
         db, actor, email=body.email, full_name=body.full_name, role=body.role
     )
-    return {"id": str(invitation.id), "token": token, "expires_at": invitation.expires_at.isoformat()}
+    return invitation_payload(invitation, token, emailed)
 
 
 @router.post("/invitations/{invitation_id}/revoke")
@@ -525,8 +530,80 @@ def revoke_invitation(
     invitation = scoped(db, Invitation, invitation_id, actor.school_id, "Invitation")
     if invitation.accepted_at is None and invitation.revoked_at is None:
         invitation.revoked_at = now()
+        outbox.cancel_for(db, invitation.id)
         audit(db, actor, actor.school_id, "invitation.revoked", "invitation", invitation.id)
     return {"status": "revoked"}
+
+
+@router.post("/invitations/{invitation_id}/resend")
+def resend_invitation_route(
+    invitation_id: uuid.UUID,
+    actor: Actor = Depends(require("admin", "coordinator", "approver")),
+    db: DbSession = Depends(get_db),
+) -> dict:
+    """A fresh link, emailed again when email is set up. The old link stops working."""
+    invitation = scoped(db, Invitation, invitation_id, actor.school_id, "Invitation")
+    if invitation.role == "admin" and not actor.has("admin"):
+        raise forbidden()
+    token, emailed = resend_invitation(db, actor, invitation)
+    return invitation_payload(invitation, token, emailed)
+
+
+# Email delivery ------------------------------------------------------------
+
+
+@router.get("/outbox")
+def list_outbox(
+    status: str | None = None,
+    actor: Actor = Depends(require("admin", "coordinator")),
+    db: DbSession = Depends(get_db),
+) -> dict:
+    query = select(OutboxMessage).where(OutboxMessage.school_id == actor.school_id)
+    if status:
+        query = query.where(OutboxMessage.status == status)
+    rows = db.scalars(query.order_by(OutboxMessage.created_at.desc()).limit(100)).all()
+    counts = dict(
+        db.execute(
+            select(OutboxMessage.status, func.count())
+            .where(OutboxMessage.school_id == actor.school_id)
+            .group_by(OutboxMessage.status)
+        ).all()
+    )
+    return {
+        "enabled": mailer.enabled(),
+        "backend": mailer.backend(),
+        "counts": counts,
+        "messages": [
+            {
+                "id": str(m.id),
+                "kind": m.kind,
+                "to": m.to_email,
+                "subject": m.subject,
+                "created_at": m.created_at.isoformat(),
+                "can_retry": m.status == "failed" and m.body_text is not None,
+                **outbox.delivery_summary(m),
+            }
+            for m in rows
+        ],
+    }
+
+
+@router.post("/outbox/{message_id}/retry")
+def retry_outbox(
+    message_id: uuid.UUID,
+    actor: Actor = Depends(require("admin", "coordinator")),
+    db: DbSession = Depends(get_db),
+) -> dict:
+    message = scoped(db, OutboxMessage, message_id, actor.school_id, "Email")
+    if message.status != "failed":
+        raise conflict("Only a failed email can be retried.")
+    if message.body_text is None:
+        raise conflict("This email held a single-use link. Resend the invitation instead.")
+    message.status = "pending"
+    message.attempts = 0
+    message.next_attempt_at = now()
+    audit(db, actor, actor.school_id, "email.retried", "outbox_message", message.id)
+    return {"status": "pending"}
 
 
 @router.post("/memberships/{membership_id}/revoke")

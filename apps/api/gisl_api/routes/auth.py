@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import secrets
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from gisl_api import mailer, outbox
 from gisl_api.common import audit, normalize_email, pupil_name
 from gisl_api.db import get_db
 from gisl_api.models import (
     GuardianPupilLink,
     Invitation,
     LoginAttempt,
+    PasswordReset,
     Pupil,
     School,
     SchoolMembership,
@@ -61,8 +64,6 @@ def login(body: LoginBody, response: Response, db: DbSession = Depends(get_db)) 
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many attempts. Wait 15 minutes, or ask your school administrator to reset your access.",
         )
-
-    from sqlalchemy import func
 
     user = db.scalar(select(User).where(func.lower(User.email) == email))
     ok = verify_password(body.password, user.password_hash if user else None)
@@ -258,6 +259,31 @@ def accept_invitation(
     return me_payload(db, Actor(user=user, school_id=invitation.school_id, roles=roles))
 
 
+def _send_invitation_email(db: DbSession, actor: Actor, invitation: Invitation, token: str) -> bool:
+    if not mailer.enabled():
+        return False
+    pupil = db.get(Pupil, invitation.pupil_id) if invitation.pupil_id else None
+    school = db.get(School, invitation.school_id)
+    message = outbox.enqueue(
+        db,
+        school_id=invitation.school_id,
+        kind="invitation",
+        to=invitation.email,
+        draft=outbox.invitation_draft(
+            school=school.name,
+            full_name=invitation.full_name,
+            inviter=actor.user.full_name,
+            role=invitation.role,
+            token=token,
+            expires_at=invitation.expires_at,
+            child=pupil.first_name if pupil else None,
+        ),
+        related_type="invitation",
+        related_id=invitation.id,
+    )
+    return message is not None
+
+
 def create_invitation(
     db: DbSession,
     actor: Actor,
@@ -266,9 +292,12 @@ def create_invitation(
     full_name: str,
     role: str,
     pupil: Pupil | None = None,
-) -> tuple[Invitation, str]:
-    import secrets
+) -> tuple[Invitation, str, bool]:
+    """Create a single-use invitation and email it when email is set up.
 
+    Returns the invitation, its token (shown once, for copying) and whether
+    an email was queued.
+    """
     token = secrets.token_urlsafe(32)
     invitation = Invitation(
         school_id=actor.school_id,
@@ -282,6 +311,7 @@ def create_invitation(
     )
     db.add(invitation)
     db.flush()
+    emailed = _send_invitation_email(db, actor, invitation, token)
     audit(
         db,
         actor,
@@ -291,5 +321,123 @@ def create_invitation(
         invitation.id,
         role=role,
         pupil=pupil_name(pupil) if pupil else None,
+        emailed=emailed,
     )
-    return invitation, token
+    return invitation, token, emailed
+
+
+def resend_invitation(db: DbSession, actor: Actor, invitation: Invitation) -> tuple[str, bool]:
+    """Issue a fresh link for an open invitation; the old link stops working."""
+    if invitation.accepted_at is not None or invitation.revoked_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This invitation has already been used or revoked.")
+    token = secrets.token_urlsafe(32)
+    invitation.token_hash = token_hash(token)
+    invitation.expires_at = now() + INVITATION_LIFETIME
+    outbox.cancel_for(db, invitation.id)
+    db.flush()
+    emailed = _send_invitation_email(db, actor, invitation, token)
+    audit(db, actor, actor.school_id, "invitation.resent", "invitation", invitation.id, emailed=emailed)
+    return token, emailed
+
+
+def invitation_payload(invitation: Invitation, token: str, emailed: bool) -> dict:
+    return {
+        "id": str(invitation.id),
+        "token": token,
+        "expires_at": invitation.expires_at.isoformat(),
+        "emailed": emailed,
+        "email": invitation.email,
+    }
+
+
+# Password recovery ---------------------------------------------------------
+
+RESET_LIFETIME = timedelta(hours=1)
+RESETS_PER_HOUR = 3
+
+
+class ResetRequestBody(BaseModel):
+    email: str = Field(max_length=320)
+
+
+@router.post("/auth/password-reset", status_code=202)
+def request_password_reset(body: ResetRequestBody, db: DbSession = Depends(get_db)) -> dict:
+    """Always answers the same way, so it can't reveal who has an account."""
+    if not mailer.enabled():
+        return {"status": "unavailable"}
+    email = normalize_email(body.email)
+    user = db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
+    membership = None
+    if user is not None:
+        membership = db.scalar(
+            select(SchoolMembership)
+            .where(SchoolMembership.user_id == user.id, SchoolMembership.revoked_at.is_(None))
+            .order_by(SchoolMembership.created_at)
+            .limit(1)
+        )
+    if user is None or membership is None or user.password_hash is None:
+        return {"status": "sent_if_known"}
+    recent = db.scalar(
+        select(func.count(PasswordReset.id)).where(
+            PasswordReset.user_id == user.id, PasswordReset.created_at > now() - timedelta(hours=1)
+        )
+    )
+    if recent >= RESETS_PER_HOUR:
+        return {"status": "sent_if_known"}
+    token = secrets.token_urlsafe(32)
+    reset = PasswordReset(user_id=user.id, token_hash=token_hash(token), expires_at=now() + RESET_LIFETIME)
+    db.add(reset)
+    db.flush()
+    school = db.get(School, membership.school_id)
+    outbox.enqueue(
+        db,
+        school_id=school.id,
+        kind="password_reset",
+        to=user.email,
+        draft=outbox.password_reset_draft(school=school.name, full_name=user.full_name, token=token),
+        related_type="password_reset",
+        related_id=reset.id,
+    )
+    audit(db, None, school.id, "auth.password_reset_requested", "user", user.id)
+    return {"status": "sent_if_known"}
+
+
+def _open_reset(db: DbSession, token: str) -> PasswordReset:
+    reset = db.scalar(select(PasswordReset).where(PasswordReset.token_hash == token_hash(token)))
+    if reset is None or reset.used_at is not None or reset.expires_at <= now():
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "This reset link has expired or was already used. Ask for a new one."
+        )
+    return reset
+
+
+@router.get("/auth/password-reset/{token}")
+def read_password_reset(token: str, db: DbSession = Depends(get_db)) -> dict:
+    reset = _open_reset(db, token)
+    return {"email": db.get(User, reset.user_id).email}
+
+
+class ResetBody(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@router.post("/auth/password-reset/{token}")
+def complete_password_reset(token: str, body: ResetBody, db: DbSession = Depends(get_db)) -> dict:
+    reset = _open_reset(db, token)
+    validate_new_password(body.password)
+    user = db.get(User, reset.user_id)
+    user.password_hash = hash_password(body.password)
+    for other in db.scalars(
+        select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))
+    ):
+        other.used_at = now()
+    revoke_user_sessions(db, user.id)
+    for school_id in set(
+        db.scalars(
+            select(SchoolMembership.school_id).where(
+                SchoolMembership.user_id == user.id, SchoolMembership.revoked_at.is_(None)
+            )
+        )
+    ):
+        audit(db, None, school_id, "auth.password_reset", "user", user.id)
+    return {"status": "changed", "email": user.email}

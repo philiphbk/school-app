@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+
+import { PublicHeader } from "@/components/public-header";
 import { redirect } from "next/navigation";
 
 import { homeFor, serverApi } from "@/lib/server-api";
@@ -15,14 +17,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   if (data) redirect(safeNext ?? homeFor(data));
   return (
     <>
-      <header className="site-header">
-        <div className="container">
-          <span className="brand">
-            <img className="brand-mark" src="/gisl-logo.png" alt="" width={48} height={48} />
-            <span>GISL Schools</span>
-          </span>
-        </div>
-      </header>
+      <PublicHeader />
       <main id="main" className="narrow stack-lg">
         <div>
           <h1>Sign in</h1>

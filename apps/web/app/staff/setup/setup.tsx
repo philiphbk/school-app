@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { DeliveryStatus } from "@/components/delivery-status";
 import { InviteLink } from "@/components/invite-link";
 import { StatusBadge } from "@/components/status-badge";
 import { api, ApiError, errorMessage } from "@/lib/api";
-import { downloadCsv, plural, ROLE_LABEL } from "@/lib/format";
-import type { Band, Component, Policy, PupilSummary, TermInfo } from "@/lib/types";
+import { downloadCsv, formatDateTime, plural, ROLE_LABEL } from "@/lib/format";
+import type { Band, Component, Delivery, InvitationResult, Policy, PupilSummary, TermInfo } from "@/lib/types";
 import { useMe } from "@/lib/use-me";
 
 type SetupData = {
@@ -16,7 +17,15 @@ type SetupData = {
   classes: { id: string; name: string; level_order: number; is_active: boolean; pupil_count: number }[];
   subjects: { id: string; name: string; display_order: number }[];
   staff: { id: string; full_name: string; email: string; roles: { role: string; membership_id: string }[] }[];
-  pending_invitations: { id: string; email: string; full_name: string; role: string; expires_at: string }[];
+  pending_invitations: {
+    id: string;
+    email: string;
+    full_name: string;
+    role: string;
+    expires_at: string;
+    delivery: Delivery | null;
+  }[];
+  email_enabled: boolean;
   assignments: {
     id: string;
     class_group_id: string;
@@ -46,7 +55,7 @@ export function Setup() {
   const { has } = useMe();
   const [data, setData] = useState<SetupData | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [invite, setInvite] = useState<InvitationResult | null>(null);
 
   const load = useCallback(async () => setData(await api<SetupData>("/setup")), []);
   useEffect(() => {
@@ -91,7 +100,7 @@ export function Setup() {
       </div>
       {sectionNotice("top")}
       <nav aria-label="Setup sections" className="row small">
-        {["Term", "Classes", "Subjects", "Roster", "Staff", "Assignments", "Marksheets", "Grading"].map((s) => (
+        {["Term", "Classes", "Subjects", "Roster", "Staff", "Assignments", "Marksheets", "Grading", "Email"].map((s) => (
           <a key={s} href={`#${s.toLowerCase()}`}>{s}</a>
         ))}
       </nav>
@@ -284,7 +293,12 @@ export function Setup() {
       <section id="staff" className="panel stack" aria-labelledby="staff-title">
         <h2 id="staff-title">Staff</h2>
         {sectionNotice("staff")}
-        {inviteToken && <InviteLink token={inviteToken} />}
+        {!data.email_enabled && (
+          <p className="small muted">
+            Email isn’t set up for this school, so invitations aren’t emailed. Copy each link and send it yourself.
+          </p>
+        )}
+        {invite && <InviteLink result={invite} />}
         <div className="table-wrap">
           <table>
             <thead>
@@ -326,9 +340,26 @@ export function Setup() {
               {data.pending_invitations.map((i) => (
                 <tr key={i.id}>
                   <th scope="row">{i.full_name} <span className="small muted">(invited)</span></th>
-                  <td>{i.email}</td>
+                  <td>
+                    {i.email}
+                    <br />
+                    <DeliveryStatus delivery={i.delivery} />
+                  </td>
                   <td>
                     {ROLE_LABEL[i.role]}{" "}
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() =>
+                        run("staff", async () => {
+                          const result = await api<InvitationResult>(`/invitations/${i.id}/resend`, { method: "POST" });
+                          setInvite(result);
+                          return `Made a new link for ${i.full_name}. The earlier link no longer works.`;
+                        })
+                      }
+                    >
+                      Send new link
+                    </button>
                     <button
                       type="button"
                       className="link"
@@ -353,9 +384,9 @@ export function Setup() {
             const v = formValues(e);
             const form = e.currentTarget;
             run("staff", async () => {
-              const result = await api<{ token: string }>("/staff/invitations", { body: v });
-              setInviteToken(result.token);
-              return `Invitation created for ${v.full_name}.`;
+              const result = await api<InvitationResult>("/staff/invitations", { body: v });
+              setInvite(result);
+              return result.emailed ? `Invitation emailed to ${v.full_name}.` : `Invitation created for ${v.full_name}.`;
             }, form);
           }}
         >
@@ -536,6 +567,12 @@ export function Setup() {
           onPublished={(version) => setNotice({ kind: "success", text: `Published grading policy version ${version}. New marksheets use it. Existing marksheets keep their version until moved to it from the class review page.`, section: "grading" })}
           onError={(text) => setNotice({ kind: "error", text, section: "grading" })}
         />
+      </section>
+
+      {/* Email -------------------------------------------------------------- */}
+      <section id="email" className="panel stack" aria-labelledby="email-title">
+        <h2 id="email-title">Email delivery</h2>
+        <EmailLog />
       </section>
     </div>
   );
@@ -838,6 +875,109 @@ function PolicyEditor({
         </div>
       ) : (
         <p className="muted small">Only an administrator or approver can change the grading policy.</p>
+      )}
+    </div>
+  );
+}
+
+
+type OutboxData = {
+  enabled: boolean;
+  backend: string;
+  counts: Partial<Record<Delivery["status"], number>>;
+  messages: ({ id: string; kind: string; to: string; subject: string; created_at: string; can_retry: boolean } & Delivery)[];
+};
+
+const EMAIL_KIND: Record<string, string> = {
+  invitation: "Invitation",
+  password_reset: "Password reset",
+  report_released: "Report released",
+  payment_receipt: "Payment receipt",
+  fee_invoice: "Fee invoice",
+};
+
+function EmailLog() {
+  const [data, setData] = useState<OutboxData | null>(null);
+  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const load = useCallback(async () => {
+    setData(await api<OutboxData>(`/outbox${filter ? `?status=${filter}` : ""}`));
+  }, [filter]);
+  useEffect(() => {
+    load().catch((err) => setMessage({ kind: "error", text: errorMessage(err) }));
+  }, [load]);
+
+  if (!data) return message ? <div className="notice error" role="alert">{message.text}</div> : <p role="status">Loading…</p>;
+  if (!data.enabled) {
+    return (
+      <p className="muted">
+        Email is off. Invitations show a link to copy, and guardians aren’t emailed when reports are released. Your
+        technical contact can turn email on with the GISL_MAIL_* settings described in the hosting notes.
+      </p>
+    );
+  }
+  return (
+    <div className="stack">
+      {message && <div className={`notice ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>{message.text}</div>}
+      <p className="small muted">
+        Sent {data.counts.sent ?? 0} · waiting {data.counts.pending ?? 0} · failed {data.counts.failed ?? 0}. Emails
+        are retried for about six hours before they’re marked failed.
+      </p>
+      <div className="field" style={{ maxWidth: "16rem" }}>
+        <label htmlFor="email-filter">Show</label>
+        <select id="email-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="">Latest 100</option>
+          <option value="failed">Failed</option>
+          <option value="pending">Waiting to send</option>
+          <option value="sent">Sent</option>
+        </select>
+      </div>
+      {data.messages.length === 0 ? (
+        <p className="muted">No emails to show.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">To</th>
+                <th scope="col">Email</th>
+                <th scope="col">Queued</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.messages.map((m) => (
+                <tr key={m.id}>
+                  <th scope="row">{m.to}</th>
+                  <td>{EMAIL_KIND[m.kind] ?? m.kind}</td>
+                  <td>{formatDateTime(m.created_at)}</td>
+                  <td>
+                    <DeliveryStatus delivery={m} />
+                    {m.status === "failed" && m.last_error && <div className="small muted">{m.last_error}</div>}
+                    {m.can_retry && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={async () => {
+                          try {
+                            await api(`/outbox/${m.id}/retry`, { method: "POST" });
+                            setMessage({ kind: "success", text: `Trying the email to ${m.to} again.` });
+                            await load();
+                          } catch (err) {
+                            setMessage({ kind: "error", text: errorMessage(err) });
+                          }
+                        }}
+                      >
+                        Try again
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

@@ -146,10 +146,14 @@ export function ClassReview({ classId, termId }: { classId: string; termId: stri
                   disabled={!confirmed || busy}
                   onClick={() =>
                     act(async () => {
-                      const result = await api<ReleaseDetail>(`/releases/${pending.id}/publish`, {
-                        body: { expected_reports: pending.report_count },
-                      });
-                      return `Released ${plural(result.report_count, "report")}. ${plural(result.pupils_needing_print.length, "pupil needs", "pupils need")} printed copies.`;
+                      const result = await api<ReleaseDetail & { guardians_emailed?: number }>(
+                        `/releases/${pending.id}/publish`,
+                        { body: { expected_reports: pending.report_count } },
+                      );
+                      const emailed = result.guardians_emailed
+                        ? ` Emailing ${plural(result.guardians_emailed, "guardian")}.`
+                        : "";
+                      return `Released ${plural(result.report_count, "report")}. ${plural(result.pupils_needing_print.length, "pupil needs", "pupils need")} printed copies.${emailed}`;
                     })
                   }
                 >

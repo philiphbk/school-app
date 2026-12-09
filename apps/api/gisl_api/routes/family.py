@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from gisl_api import mailer, outbox
 from gisl_api.common import audit, invalid, pupil_summary, scoped
 from gisl_api.db import get_db
 from gisl_api.models import (
@@ -24,7 +25,7 @@ from gisl_api.models import (
     Term,
     User,
 )
-from gisl_api.routes.auth import create_invitation
+from gisl_api.routes.auth import create_invitation, invitation_payload
 from gisl_api.security import Actor, guardian_pupil_ids, not_found, now, require, revoke_user_sessions
 
 router = APIRouter(tags=["family"])
@@ -161,7 +162,9 @@ def list_guardians(
             Invitation.expires_at > now(),
         )
     ).all()
+    deliveries = outbox.latest_for(db, [i.id for i in invitations])
     return {
+        "email_enabled": mailer.enabled(),
         "pupil": pupil_summary(pupil),
         "guardians": [
             {
@@ -174,7 +177,13 @@ def list_guardians(
             for link, user in links
         ],
         "pending_invitations": [
-            {"id": str(i.id), "email": i.email, "full_name": i.full_name, "expires_at": i.expires_at.isoformat()}
+            {
+                "id": str(i.id),
+                "email": i.email,
+                "full_name": i.full_name,
+                "expires_at": i.expires_at.isoformat(),
+                "delivery": outbox.delivery_summary(deliveries.get(i.id)),
+            }
             for i in invitations
         ],
     }
@@ -195,10 +204,10 @@ def invite_guardian(
     pupil = scoped(db, Pupil, pupil_id, actor.school_id, "Pupil")
     if "@" not in body.email:
         raise invalid("Enter a valid email address.")
-    invitation, token = create_invitation(
+    invitation, token, emailed = create_invitation(
         db, actor, email=body.email, full_name=body.full_name, role="guardian", pupil=pupil
     )
-    return {"id": str(invitation.id), "token": token, "expires_at": invitation.expires_at.isoformat()}
+    return invitation_payload(invitation, token, emailed)
 
 
 @router.post("/guardian-links/{link_id}/revoke")

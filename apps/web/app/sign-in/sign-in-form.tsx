@@ -67,8 +67,8 @@ export function SignInForm({ next }: { next?: string }) {
         </div>
       )}
       <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      <p className="small muted">
-        Forgotten your password? Ask your school administrator to send you a new invitation.
+      <p className="small">
+        <a href="/forgot-password">Forgotten your password?</a>
       </p>
     </form>
   );

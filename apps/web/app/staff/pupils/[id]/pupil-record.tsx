@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { DeliveryStatus } from "@/components/delivery-status";
 import { InviteLink } from "@/components/invite-link";
 import { StatusBadge } from "@/components/status-badge";
 import { api, errorMessage } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
-import type { PupilSummary, Release, ReportSummary } from "@/lib/types";
+import type { Delivery, InvitationResult, PupilSummary, Release, ReportSummary } from "@/lib/types";
 
 type History = {
   pupil: PupilSummary;
@@ -23,14 +24,15 @@ type History = {
 };
 type Guardians = {
   guardians: { link_id: string; full_name: string; email: string; verified_at: string }[];
-  pending_invitations: { id: string; email: string; full_name: string; expires_at: string }[];
+  pending_invitations: { id: string; email: string; full_name: string; expires_at: string; delivery: Delivery | null }[];
+  email_enabled: boolean;
 };
 
 export function PupilRecord({ id }: { id: string }) {
   const [history, setHistory] = useState<History | null>(null);
   const [guardians, setGuardians] = useState<Guardians | null>(null);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteResult, setInviteResult] = useState<InvitationResult | null>(null);
 
   const load = useCallback(async () => {
     const [h, g] = await Promise.all([api<History>(`/pupils/${id}/history`), api<Guardians>(`/pupils/${id}/guardians`)]);
@@ -48,10 +50,10 @@ export function PupilRecord({ id }: { id: string }) {
     const form = new FormData(formEl);
     setNotice(null);
     try {
-      const result = await api<{ token: string }>(`/pupils/${id}/guardian-invitations`, {
+      const result = await api<InvitationResult>(`/pupils/${id}/guardian-invitations`, {
         body: { email: form.get("email"), full_name: form.get("full_name") },
       });
-      setInviteToken(result.token);
+      setInviteResult(result);
       formEl.reset();
       await load();
     } catch (err) {
@@ -64,6 +66,17 @@ export function PupilRecord({ id }: { id: string }) {
     try {
       await api(`/guardian-links/${linkId}/revoke`, { method: "POST" });
       setNotice({ kind: "success", text: `${name} no longer has access.` });
+      await load();
+    } catch (err) {
+      setNotice({ kind: "error", text: errorMessage(err) });
+    }
+  }
+
+  async function resendInvitation(invitationId: string, name: string) {
+    setNotice(null);
+    try {
+      setInviteResult(await api<InvitationResult>(`/invitations/${invitationId}/resend`, { method: "POST" }));
+      setNotice({ kind: "success", text: `Made a new link for ${name}. The earlier link no longer works.` });
       await load();
     } catch (err) {
       setNotice({ kind: "error", text: errorMessage(err) });
@@ -171,14 +184,18 @@ export function PupilRecord({ id }: { id: string }) {
                 <span className="small muted" style={{ display: "block" }}>
                   {i.email} · invitation pending until {formatDate(i.expires_at)}
                 </span>
+                <DeliveryStatus delivery={i.delivery} />
               </div>
+              <button type="button" className="secondary" onClick={() => resendInvitation(i.id, i.full_name)}>
+                Send new link
+              </button>
               <button type="button" className="secondary" onClick={() => revokeInvitation(i.id)}>
                 Cancel invitation
               </button>
             </li>
           ))}
         </ul>
-        {inviteToken && <InviteLink token={inviteToken} />}
+        {inviteResult && <InviteLink result={inviteResult} />}
         <form className="inline-fields" onSubmit={invite}>
           <div className="field">
             <label htmlFor="g-name">Guardian’s name</label>

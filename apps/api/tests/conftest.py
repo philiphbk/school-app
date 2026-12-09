@@ -67,3 +67,6 @@ class Browser:
         response = getattr(self, method)(path, json=json) if method != "get" else self.get(path)
         assert response.status_code in (status if isinstance(status, tuple) else (status,)), response.text
         return response.json()
+
+
+from tests.journey import school  # noqa: E402,F401  (shared fixture)

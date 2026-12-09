@@ -121,3 +121,13 @@ export type Release = {
   supersedes_id: string | null;
   template_version: string;
 };
+
+export type Delivery = {
+  status: "pending" | "sent" | "failed" | "cancelled";
+  attempts: number;
+  sent_at: string | null;
+  next_attempt_at: string | null;
+  last_error: string | null;
+};
+
+export type InvitationResult = { id: string; token: string; expires_at: string; emailed: boolean; email: string };

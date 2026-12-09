@@ -433,3 +433,49 @@ class PromotionRun(Base):
     executed_by: Mapped[uuid.UUID] = _fk("users.id")
     executed_at: Mapped[datetime] = _created()
     __table_args__ = (UniqueConstraint("school_id", "from_year_id"),)
+
+
+OUTBOX_STATUSES = ("pending", "sent", "failed", "cancelled")
+
+
+class OutboxMessage(Base):
+    """An email queued in the same transaction as the change it reports.
+
+    The body can hold a single-use link, so it is erased once the message is
+    sent, fails for good or is cancelled. Only delivery metadata remains.
+    """
+
+    __tablename__ = "outbox_messages"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    kind: Mapped[str] = mapped_column(String(40))
+    to_email: Mapped[str] = mapped_column(String(320))
+    subject: Mapped[str] = mapped_column(String(200))
+    body_text: Mapped[str | None] = mapped_column(Text)
+    body_html: Mapped[str | None] = mapped_column(Text)
+    related_type: Mapped[str | None] = mapped_column(String(40))
+    related_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+    __table_args__ = (
+        CheckConstraint(f"status IN {OUTBOX_STATUSES!r}", name="status_known"),
+        Index("ix_outbox_due", "next_attempt_at", postgresql_where=text("status = 'pending'")),
+    )
+
+
+class PasswordReset(Base):
+    """Single-use, short-lived password reset sent by email."""
+
+    __tablename__ = "password_resets"
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _fk("users.id", ondelete="CASCADE")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

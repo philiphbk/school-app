@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { PublicHeader } from "@/components/public-header";
+
 import { AcceptInvitation } from "./accept";
 
 export const metadata: Metadata = { title: "Accept invitation" };
@@ -8,14 +10,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const { token } = await params;
   return (
     <>
-      <header className="site-header">
-        <div className="container">
-          <span className="brand">
-            <img className="brand-mark" src="/gisl-logo.png" alt="" width={48} height={48} />
-            <span>GISL Schools</span>
-          </span>
-        </div>
-      </header>
+      <PublicHeader />
       <main id="main" className="narrow">
         <AcceptInvitation token={token} />
       </main>

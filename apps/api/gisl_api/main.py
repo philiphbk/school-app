@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from functools import cache
 from pathlib import Path
 
@@ -10,10 +11,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from gisl_api import outbox
 from gisl_api.database import database_url
 from gisl_api.routes import auth, family, marksheets, promotion, results, setup
 
-app = FastAPI(title="GISL Schools API", version="0.5.0", docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    outbox.start_worker()
+    yield
+    outbox.stop_worker()
+
+
+app = FastAPI(title="GISL Schools API", version="0.6.0", docs_url=None, redoc_url=None, lifespan=lifespan)
 logger = logging.getLogger(__name__)
 
 for module in (auth, setup, marksheets, results, family, promotion):

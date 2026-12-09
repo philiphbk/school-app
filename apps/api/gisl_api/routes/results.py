@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from gisl_api import mailer, outbox
 from gisl_api.common import (
     audit,
     cohort,
@@ -41,6 +42,7 @@ from gisl_api.models import (
     ReportComment,
     ReportRelease,
     School,
+    SchoolMembership,
     Score,
     Subject,
     Term,
@@ -478,6 +480,7 @@ def publish_release(
     release.published_at = now()
     release.published_by = actor.id
     with_guardian, unlinked = _guardian_coverage(db, pupil_ids)
+    emailed = _notify_guardians(db, release, pupil_ids, correction=previous is not None)
     audit(
         db,
         actor,
@@ -488,12 +491,53 @@ def publish_release(
         revision=release.revision,
         reports=len(pupil_ids),
         superseded=previous.id if previous else None,
+        guardians_emailed=emailed,
     )
     return {
         **release_payload(db, release),
         "pupils_with_guardian": with_guardian,
         "pupils_needing_print": unlinked,
+        "guardians_emailed": emailed,
     }
+
+
+def _notify_guardians(db: DbSession, release: ReportRelease, pupil_ids: list[uuid.UUID], correction: bool) -> int:
+    """Queue one email per verified guardian link. Emails carry no marks."""
+    if not mailer.enabled() or not pupil_ids:
+        return 0
+    term = db.get(Term, release.term_id)
+    school = db.get(School, release.school_id)
+    rows = db.execute(
+        select(User, Pupil)
+        .join(GuardianPupilLink, GuardianPupilLink.user_id == User.id)
+        .join(Pupil, Pupil.id == GuardianPupilLink.pupil_id)
+        .join(
+            SchoolMembership,
+            (SchoolMembership.user_id == User.id)
+            & (SchoolMembership.school_id == release.school_id)
+            & (SchoolMembership.role == "guardian")
+            & SchoolMembership.revoked_at.is_(None),
+        )
+        .where(
+            GuardianPupilLink.pupil_id.in_(pupil_ids),
+            GuardianPupilLink.school_id == release.school_id,
+            GuardianPupilLink.revoked_at.is_(None),
+            User.is_active.is_(True),
+        )
+    ).all()
+    for user, pupil in rows:
+        outbox.enqueue(
+            db,
+            school_id=release.school_id,
+            kind="report_released",
+            to=user.email,
+            draft=outbox.report_released_draft(
+                school=school.name, full_name=user.full_name, child=pupil.first_name, term=term.name, correction=correction
+            ),
+            related_type="report_release",
+            related_id=release.id,
+        )
+    return len(rows)
 
 
 @router.post("/releases/{release_id}/withdraw")
