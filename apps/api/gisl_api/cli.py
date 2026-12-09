@@ -2,8 +2,10 @@
 
   uv run python -m gisl_api.cli create-school --name "GISL Schools" --slug gisl \
       --admin-email head@example.com --admin-name "Head Teacher"
+      Prints a one-time invitation link path for the first administrator.
 
-Prints a one-time invitation link path for the first administrator.
+  uv run python -m gisl_api.cli seed-demo --password "a demo passphrase"
+      Creates a demo school with synthetic pupils and marks. Development only.
 """
 from __future__ import annotations
 
@@ -73,6 +75,16 @@ def _create_school_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _seed_demo_command(args: argparse.Namespace) -> int:
+    from gisl_api.demo import seed
+
+    if len(args.password) < 10:
+        print("Use a password of at least 10 characters.", file=sys.stderr)
+        return 1
+    seed(args.password)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gisl_api.cli")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     school.add_argument("--admin-email", required=True)
     school.add_argument("--admin-name", required=True)
     school.set_defaults(func=_create_school_command)
+    demo = commands.add_parser("seed-demo", help="Create a demo school with synthetic pupils and marks")
+    demo.add_argument("--password", required=True, help="Password for every demo account (10+ characters)")
+    demo.set_defaults(func=_seed_demo_command)
     args = parser.parse_args(argv)
     return args.func(args)
 

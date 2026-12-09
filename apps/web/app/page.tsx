@@ -1,21 +1,9 @@
-import { ReadinessStatus } from "./readiness-status";
+import { redirect } from "next/navigation";
 
-export default function Home() {
-  return (
-    <>
-      <header>
-        <div className="container brand">
-          <span className="brand-mark" aria-hidden="true">G</span>
-          <span>GISL Schools</span>
-        </div>
-      </header>
-      <main className="container">
-        <h1>Results workspace</h1>
-        <p className="intro">
-          This setup preview checks whether the workspace can reach the school database.
-        </p>
-        <ReadinessStatus />
-      </main>
-    </>
-  );
+import { homeFor, serverApi } from "@/lib/server-api";
+import type { Me } from "@/lib/types";
+
+export default async function Home() {
+  const { data } = await serverApi<Me>("/auth/me");
+  redirect(data ? homeFor(data) : "/sign-in");
 }
