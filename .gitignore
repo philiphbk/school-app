@@ -35,3 +35,11 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Local dependencies and build output
+.venv/
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+.env*.local

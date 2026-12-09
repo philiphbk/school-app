@@ -1,0 +1,65 @@
+# Render Blueprint for the pilot topology in docs/new-stack.md:
+# public Next.js web service → private FastAPI service → managed PostgreSQL,
+# all in one region and connected over Render's private network.
+#
+# Before applying: confirm the region with the school (data location and
+# latency) and choose paid plans with the backup and recovery the pilot needs.
+# The legacy app continues to deploy from railway.toml.
+
+services:
+  - type: web
+    name: gisl-web
+    runtime: node
+    region: frankfurt
+    plan: starter
+    rootDir: apps/web
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/readiness
+    envVars:
+      - key: GISL_API_URL
+        fromService:
+          type: pserv
+          name: gisl-api
+          property: hostport
+
+  - type: pserv
+    name: gisl-api
+    runtime: python
+    region: frankfurt
+    plan: starter
+    rootDir: apps/api
+    buildCommand: pip install uv && uv sync --locked --no-dev
+    preDeployCommand: uv run --locked --no-dev alembic upgrade head
+    startCommand: uv run --locked --no-dev uvicorn gisl_api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gisl-db
+          property: connectionString
+      # See "Settings" in docs/new-stack.md. Values marked sync: false are
+      # entered in the Render dashboard and never committed.
+      - key: GISL_PUBLIC_URL
+        sync: false
+      - key: GISL_TIMEZONE
+        value: Africa/Lagos
+      - key: GISL_MAIL_BACKEND
+        value: disabled
+      - key: GISL_MAIL_FROM
+        sync: false
+      - key: GISL_SMTP_HOST
+        sync: false
+      - key: GISL_SMTP_USERNAME
+        sync: false
+      - key: GISL_SMTP_PASSWORD
+        sync: false
+      - key: GISL_PAYSTACK_SECRET_KEY
+        sync: false
+
+databases:
+  - name: gisl-db
+    region: frankfurt
+    plan: basic-256mb
+    databaseName: gisl
+    user: gisl
+    postgresMajorVersion: "17"

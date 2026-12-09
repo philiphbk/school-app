@@ -1,0 +1,35 @@
+[project]
+name = "gisl-api"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.16,<2",
+    "fastapi>=0.141,<0.142",
+    "psycopg[binary]>=3.3,<3.4",
+    "reportlab>=4.4,<5",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn>=0.52,<0.53",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18,<3",
+    "pypdf>=6,<7",
+    "pytest>=9.2,<10",
+    "ruff>=0.14,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "I"]
+ignore = ["B008"]  # FastAPI's Depends() in defaults is intended
