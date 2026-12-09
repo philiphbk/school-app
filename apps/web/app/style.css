@@ -220,6 +220,12 @@ dialog h2 { margin-bottom: var(--s2); }
 .report-brand { display: flex; gap: var(--s2); align-items: center; }
 .report-school { font: 700 1.5rem Georgia, serif; color: var(--brand); }
 .report-title { color: var(--muted); }
+.report-tagline { font-weight: 700; color: var(--brand); text-transform: uppercase; font-size: .75rem; letter-spacing: .04em; }
+.report-contact { color: var(--muted); font-size: .8125rem; }
+.report-band {
+  background: var(--brand); color: #fff; text-align: center; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .04em; padding: 6px 8px; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
 .report-meta, .report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s1) var(--s2); margin: 0; }
 .report-meta dt, .report-summary dt { color: var(--muted); font-size: .8125rem; }
 .report-meta dd, .report-summary dd { margin: 0; font-weight: 700; }

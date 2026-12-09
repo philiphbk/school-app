@@ -22,6 +22,8 @@ function scoreCell(line: SubjectLine, key: string): string {
 
 export function ReportCard({ report, mode, revision, issuedAt }: Props) {
   const { summary, policy } = report;
+  const contact = [report.school.address, report.school.phone, report.school.email].filter(Boolean).join(" · ");
+  const attendance = report.attendance;
   return (
     <article className="report-card" aria-label={`Report for ${report.pupil.name}`}>
       {mode === "preview" && (
@@ -31,19 +33,30 @@ export function ReportCard({ report, mode, revision, issuedAt }: Props) {
       )}
       <header className="report-head">
         <div className="report-brand">
-          <img className="report-logo" src="/gisl-logo.png" alt="GISL Schools logo" width={88} height={88} />
+          {report.school.has_logo !== false && (
+            <img className="report-logo" src="/api/v1/school/logo" alt={`${report.school.name} logo`} width={88} height={88} />
+          )}
           <div>
             <p className="report-school">{report.school.name}</p>
-            <p className="report-title">
-              Terminal report · {report.term.name}, {report.term.academic_year}
-            </p>
+            {report.school.tagline && <p className="report-tagline">{report.school.tagline}</p>}
+            {contact && <p className="report-contact">{contact}</p>}
+            {report.school.motto && <p className="report-contact">Motto: {report.school.motto}</p>}
           </div>
         </div>
+        <p className="report-band">
+          Terminal report · {report.term.name}, {report.term.academic_year}
+        </p>
         <dl className="report-meta">
           <div><dt>Pupil</dt><dd>{report.pupil.name}</dd></div>
           <div><dt>Admission no.</dt><dd>{report.pupil.admission_number}</dd></div>
           <div><dt>Class</dt><dd>{report.class_group.name}</dd></div>
           <div><dt>Pupils in class</dt><dd>{summary.cohort_size}</dd></div>
+          {attendance && attendance.days_open > 0 && (
+            <div><dt>Attendance</dt><dd>{attendance.days_present} of {attendance.days_open} days</dd></div>
+          )}
+          {report.term.next_term_begins && (
+            <div><dt>Next term begins</dt><dd>{formatDate(report.term.next_term_begins)}</dd></div>
+          )}
         </dl>
       </header>
 

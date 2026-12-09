@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from gisl_api import mailer, outbox
+from gisl_api import mailer, outbox, pdf, school_profile
 from gisl_api.common import (
     audit,
     cohort,
@@ -125,7 +125,7 @@ def build_reports(
         comment = comments.get(pupil.id)
         reports[pupil.id] = {
             "template_version": TEMPLATE_VERSION,
-            "school": {"name": school.name},
+            "school": school_profile.profile(school),
             "term": {"id": str(term.id), "name": term.name, "number": term.number, "academic_year": year.name},
             "class_group": {"id": str(group.id), "name": group.name},
             "pupil": {
@@ -735,3 +735,50 @@ def staff_pupil_report(
     if report is None or release.school_id != actor.school_id:
         raise not_found("Report")
     return {"preview": False, "report": report.payload, "release": release_payload(db, release)}
+
+
+def _meta(release: ReportRelease) -> pdf.ReportMeta:
+    return pdf.ReportMeta(status=release.status, revision=release.revision, issued_at=release.published_at)
+
+
+@router.get("/pupil-reports/{report_id}/pdf")
+def staff_pupil_report_pdf(
+    report_id: uuid.UUID, actor: Actor = Depends(reviewers), db: DbSession = Depends(get_db)
+) -> Response:
+    report = db.get(PublishedPupilReport, report_id)
+    release = db.get(ReportRelease, report.release_id) if report else None
+    if report is None or release.school_id != actor.school_id:
+        raise not_found("Report")
+    p = report.payload
+    content = pdf.render(
+        [(p, _meta(release))], school_profile.logo_bytes(db, actor.school_id), f"{p['pupil']['name']} report"
+    )
+    name = pdf.filename(p["pupil"]["name"], p["term"]["name"], p["term"]["academic_year"], f"v{release.revision}")
+    return Response(content, media_type="application/pdf", headers=pdf.pdf_response_headers(name))
+
+
+@router.get("/releases/{release_id}/pdf")
+def release_pdf(
+    release_id: uuid.UUID,
+    actor: Actor = Depends(require("admin", "coordinator", "approver", "teacher")),
+    db: DbSession = Depends(get_db),
+) -> Response:
+    """Every report in a release as one printable PDF, a page per pupil."""
+    release = scoped(db, ReportRelease, release_id, actor.school_id, "Release")
+    if not _staff_can_view_class(db, actor, release.term_id, release.class_group_id):
+        raise forbidden()
+    rows = sorted(
+        db.scalars(select(PublishedPupilReport).where(PublishedPupilReport.release_id == release.id)),
+        key=lambda r: r.payload["pupil"]["name"],
+    )
+    group = db.get(ClassGroup, release.class_group_id)
+    term = db.get(Term, release.term_id)
+    year = db.get(AcademicYear, term.academic_year_id)
+    content = pdf.render(
+        [(r.payload, _meta(release)) for r in rows],
+        school_profile.logo_bytes(db, actor.school_id),
+        f"{group.name} reports, {term.name} {year.name}",
+    )
+    audit(db, actor, actor.school_id, "reports.pdf_exported", "report_release", release.id, reports=len(rows))
+    name = pdf.filename(group.name, term.name, year.name, f"v{release.revision}")
+    return Response(content, media_type="application/pdf", headers=pdf.pdf_response_headers(name))

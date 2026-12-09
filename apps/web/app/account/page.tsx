@@ -13,7 +13,7 @@ export default async function AccountPage() {
   const items = isStaff(me) ? [{ href: "/staff", label: "Workspace" }] : [{ href: "/family", label: "My children" }];
   return (
     <>
-      <SiteHeader school={me.school.name} userName={me.user.full_name} items={items} />
+      <SiteHeader school={me.school.name} logoVersion={me.school.logo_version} userName={me.user.full_name} items={items} />
       <main id="main" className="narrow stack-lg">
         <div>
           <h1>Your account</h1>

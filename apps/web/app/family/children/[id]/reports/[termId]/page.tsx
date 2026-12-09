@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PdfLink } from "@/components/pdf-link";
 import { PrintButton } from "@/components/print-button";
 import { ReportCard } from "@/components/report-card";
 import { serverApi } from "@/lib/server-api";
@@ -61,7 +62,10 @@ export default async function GuardianReportPage({ params }: { params: Promise<{
             {report.term.name}, {report.term.academic_year} · released {formatDate(release.published_at)}
           </p>
         </div>
-        <PrintButton />
+        <div className="row no-print">
+          <PdfLink href={`/api/v1/family/children/${id}/reports/${termId}/pdf`} />
+          <PrintButton label="Print" />
+        </div>
       </div>
 
       <div className="row no-print">

@@ -15,7 +15,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   if (has("admin", "coordinator")) items.push({ href: "/staff/promotion", label: "Promotion" });
   return (
     <>
-      <SiteHeader school={me.school.name} userName={me.user.full_name} items={items} />
+      <SiteHeader school={me.school.name} logoVersion={me.school.logo_version} userName={me.user.full_name} items={items} />
       <main id="main" className="container">{children}</main>
     </>
   );

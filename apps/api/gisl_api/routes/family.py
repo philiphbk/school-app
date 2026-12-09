@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from gisl_api import mailer, outbox
+from gisl_api import mailer, outbox, pdf, school_profile
 from gisl_api.common import audit, invalid, pupil_summary, scoped
 from gisl_api.db import get_db
 from gisl_api.models import (
@@ -115,6 +115,25 @@ def child_report(
                 },
                 "acknowledged_at": ack.acknowledged_at.isoformat() if ack else None,
             }
+    raise not_found("Report")
+
+
+@router.get("/family/children/{pupil_id}/reports/{term_id}/pdf")
+def child_report_pdf(
+    pupil_id: uuid.UUID, term_id: uuid.UUID, actor: Actor = Depends(guardian), db: DbSession = Depends(get_db)
+) -> Response:
+    """The official PDF of a released report. Only the current released version."""
+    pupil = _linked_pupil(db, actor, pupil_id)
+    for report, release in _published_reports(db, pupil.id):
+        if report.payload["term"]["id"] == str(term_id):
+            p = report.payload
+            content = pdf.render(
+                [(p, pdf.ReportMeta(status=release.status, revision=release.revision, issued_at=release.published_at))],
+                school_profile.logo_bytes(db, actor.school_id),
+                f"{p['pupil']['name']} report",
+            )
+            name = pdf.filename(p["pupil"]["name"], p["term"]["name"], p["term"]["academic_year"])
+            return Response(content, media_type="application/pdf", headers=pdf.pdf_response_headers(name))
     raise not_found("Report")
 
 

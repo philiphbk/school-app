@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -55,6 +56,15 @@ class School(Base):
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(80), unique=True)
     created_at: Mapped[datetime] = _created()
+    # Shown on report cards, receipts and emails.
+    tagline: Mapped[str | None] = mapped_column(String(200))
+    address: Mapped[str | None] = mapped_column(String(300))
+    phone: Mapped[str | None] = mapped_column(String(100))
+    contact_email: Mapped[str | None] = mapped_column(String(320))
+    motto: Mapped[str | None] = mapped_column(String(300))
+    logo_png: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    # Set whenever logo_png is set or cleared; also tells whether a logo exists.
+    logo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class User(Base):

@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 import sys
 from datetime import date
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -28,6 +29,7 @@ from gisl_api.models import (
     Term,
     User,
 )
+from gisl_api.school_profile import normalize_logo
 from gisl_api.security import hash_password, now
 
 FIRST = ["Ada", "Bola", "Chidi", "David", "Efe", "Funke", "Gbenga", "Halima", "Ifeoma", "Jide", "Kemi", "Lanre",
@@ -44,6 +46,15 @@ STAFF = [
 ]
 
 
+LOGO = Path(__file__).resolve().parent / "assets" / "logo.png"
+GISL_DETAILS = {
+    "tagline": "Daycare, Playgroup, Nursery & Primary School",
+    "address": "3 Oludemi Adeniba Street, Alarere, off Temidire Market, Ibadan",
+    "phone": "08033299074, 09151404619",
+    "motto": "Train up a child in the way he should go, and when he is old he will not depart from it (Proverbs 22:6)",
+}
+
+
 def seed(password: str) -> None:
     rng = random.Random(2026)
     session_iter = get_db()
@@ -52,7 +63,9 @@ def seed(password: str) -> None:
         if db.scalar(select(School.id).where(School.slug == "demo")):
             print("The demo school already exists.", file=sys.stderr)
             raise SystemExit(1)
-        school = School(name="GISL Demo School", slug="demo")
+        school = School(name="GISL Demo School", slug="demo", **GISL_DETAILS)
+        school.logo_png = normalize_logo(LOGO.read_bytes())
+        school.logo_updated_at = now()
         db.add(school)
         db.flush()
         policy = current_policy_row(db, school.id)

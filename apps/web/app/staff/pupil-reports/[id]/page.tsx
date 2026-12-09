@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { PdfLink } from "@/components/pdf-link";
 import { PrintButton } from "@/components/print-button";
 import { ReportCard } from "@/components/report-card";
 import { serverApi } from "@/lib/server-api";
@@ -22,7 +23,10 @@ export default async function PupilReportPage({ params }: { params: Promise<{ id
             {data.release.correction_reason ? ` · correction: ${data.release.correction_reason}` : ""}
           </p>
         </div>
-        <PrintButton />
+        <div className="row">
+          <PdfLink href={`/api/v1/pupil-reports/${id}/pdf`} />
+          <PrintButton label="Print" />
+        </div>
       </div>
       <ReportCard
         report={data.report}

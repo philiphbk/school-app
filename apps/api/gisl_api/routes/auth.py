@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from gisl_api import mailer, outbox
+from gisl_api import mailer, outbox, school_profile
 from gisl_api.common import audit, normalize_email, pupil_name
 from gisl_api.db import get_db
 from gisl_api.models import (
@@ -50,7 +50,12 @@ def me_payload(db: DbSession, actor: Actor) -> dict:
     school = db.get(School, actor.school_id)
     return {
         "user": {"id": str(actor.id), "email": actor.user.email, "full_name": actor.user.full_name},
-        "school": {"id": str(school.id), "name": school.name, "slug": school.slug},
+        "school": {
+            "id": str(school.id),
+            "name": school.name,
+            "slug": school.slug,
+            "logo_version": school_profile.logo_version(school),
+        },
         "roles": sorted(actor.roles),
     }
 

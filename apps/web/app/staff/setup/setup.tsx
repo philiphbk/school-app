@@ -100,10 +100,16 @@ export function Setup() {
       </div>
       {sectionNotice("top")}
       <nav aria-label="Setup sections" className="row small">
-        {["Term", "Classes", "Subjects", "Roster", "Staff", "Assignments", "Marksheets", "Grading", "Email"].map((s) => (
+        {["School", "Term", "Classes", "Subjects", "Roster", "Staff", "Assignments", "Marksheets", "Grading", "Email"].map((s) => (
           <a key={s} href={`#${s.toLowerCase()}`}>{s}</a>
         ))}
       </nav>
+
+      {/* School ----------------------------------------------------------- */}
+      <section id="school" className="panel stack" aria-labelledby="school-title">
+        <h2 id="school-title">School details</h2>
+        <SchoolDetails canEdit={has("admin")} />
+      </section>
 
       {/* Term ------------------------------------------------------------- */}
       <section id="term" className="panel stack" aria-labelledby="term-title">
@@ -979,6 +985,144 @@ function EmailLog() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+
+type SchoolProfile = {
+  name: string;
+  tagline: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  motto: string | null;
+  has_logo: boolean;
+  logo_version: string | null;
+};
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(new Error("That file couldn't be read. Choose it again."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function SchoolDetails({ canEdit }: { canEdit: boolean }) {
+  const [school, setSchool] = useState<SchoolProfile | null>(null);
+  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<SchoolProfile>("/school")
+      .then(setSchool)
+      .catch((err) => setMessage({ kind: "error", text: errorMessage(err) }));
+  }, []);
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    const values = formValues(event);
+    setBusy(true);
+    setMessage(null);
+    try {
+      setSchool(await api<SchoolProfile>("/school", { method: "PUT", body: values }));
+      setMessage({ kind: "success", text: "Saved. Reports approved from now on show these details." });
+    } catch (err) {
+      setMessage({ kind: "error", text: describeError(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadLogo(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const data_base64 = await readAsBase64(file);
+      setSchool(await api<SchoolProfile>("/school/logo", { method: "PUT", body: { data_base64 } }));
+      setMessage({ kind: "success", text: "Logo updated." });
+    } catch (err) {
+      setMessage({ kind: "error", text: describeError(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!school) return message ? <div className="notice error" role="alert">{message.text}</div> : <p role="status">Loading…</p>;
+  const field = (name: keyof SchoolProfile, label: string, hint?: string, max = 300) => (
+    <div className="field">
+      <label htmlFor={`school-${name}`}>
+        {label}
+        {hint && <span className="hint"> {hint}</span>}
+      </label>
+      <input
+        id={`school-${name}`}
+        name={name}
+        defaultValue={(school[name] as string | null) ?? ""}
+        maxLength={max}
+        required={name === "name"}
+        disabled={!canEdit}
+      />
+    </div>
+  );
+  return (
+    <div className="stack">
+      <p className="small muted">These appear at the top of every report card and in emails to families.</p>
+      {message && <div className={`notice ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>{message.text}</div>}
+      <div className="row" style={{ alignItems: "center" }}>
+        {school.has_logo ? (
+          <img src={`/api/v1/school/logo?v=${school.logo_version}`} alt={`${school.name} logo`} width={96} height={96} className="report-logo" />
+        ) : (
+          <span className="muted small">No logo yet.</span>
+        )}
+        {canEdit && (
+          <div className="field">
+            <label htmlFor="school-logo">
+              {school.has_logo ? "Replace logo" : "Add logo"} <span className="hint">PNG or JPEG, under 2 MB</span>
+            </label>
+            <input
+              id="school-logo"
+              type="file"
+              accept="image/png,image/jpeg"
+              disabled={busy}
+              onChange={(e) => uploadLogo(e.currentTarget.files?.[0])}
+            />
+          </div>
+        )}
+        {canEdit && school.has_logo && (
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={async () => {
+              if (!window.confirm("Remove the school logo from reports?")) return;
+              try {
+                setSchool(await api<SchoolProfile>("/school/logo", { method: "DELETE" }));
+                setMessage({ kind: "success", text: "Logo removed." });
+              } catch (err) {
+                setMessage({ kind: "error", text: errorMessage(err) });
+              }
+            }}
+          >
+            Remove logo
+          </button>
+        )}
+      </div>
+      <form className="stack" onSubmit={save}>
+        {field("name", "School name", undefined, 200)}
+        {field("tagline", "Description", "for example “Daycare, Playgroup, Nursery & Primary School”", 200)}
+        {field("address", "Address")}
+        {field("phone", "Phone numbers", undefined, 100)}
+        {field("email", "Contact email", undefined, 320)}
+        {field("motto", "Motto")}
+        {canEdit ? (
+          <button type="submit" className="secondary" disabled={busy}>Save school details</button>
+        ) : (
+          <p className="small muted">Only an administrator can change these.</p>
+        )}
+      </form>
     </div>
   );
 }

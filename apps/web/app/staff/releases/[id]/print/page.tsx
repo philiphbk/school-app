@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PdfLink } from "@/components/pdf-link";
 import { PrintButton } from "@/components/print-button";
 import { ReportCard } from "@/components/report-card";
 import { serverApi } from "@/lib/server-api";
@@ -29,11 +30,14 @@ export default async function ReleasePrintPage({ params }: { params: Promise<{ i
           )}
           <h1>Version {release.revision} · {plural(data.reports.length, "report")}</h1>
           <p className="lede">
-            {STATUS_LABEL[release.status]}. Each report starts on a new A4 page. Choose “Save as PDF” in the print dialog
-            for a PDF copy.
+            {STATUS_LABEL[release.status]}. Each report starts on a new A4 page. The PDF holds every report in this
+            version, one page per pupil.
           </p>
         </div>
-        <PrintButton />
+        <div className="row">
+          <PdfLink href={`/api/v1/releases/${id}/pdf`} label="Download all as PDF" />
+          <PrintButton label="Print" />
+        </div>
       </div>
       <div className="report-batch">
         {data.reports.map((r) => (

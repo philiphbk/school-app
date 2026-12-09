@@ -2,7 +2,7 @@ export type Role = "admin" | "coordinator" | "approver" | "teacher" | "guardian"
 
 export type Me = {
   user: { id: string; email: string; full_name: string };
-  school: { id: string; name: string; slug: string };
+  school: { id: string; name: string; slug: string; logo_version: string | null };
   roles: Role[];
 };
 
@@ -93,8 +93,17 @@ export type ReportSummary = {
 
 export type Report = {
   template_version: string;
-  school: { name: string };
-  term: { id: string; name: string; number: number; academic_year: string };
+  school: {
+    name: string;
+    tagline?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    motto?: string | null;
+    has_logo?: boolean;
+  };
+  term: { id: string; name: string; number: number; academic_year: string; next_term_begins?: string | null };
+  attendance?: { days_open: number; days_present: number; days_absent: number } | null;
   class_group: { id: string; name: string };
   pupil: { id: string; admission_number: string; name: string };
   policy: Policy;

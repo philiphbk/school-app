@@ -7,7 +7,17 @@ import { api } from "@/lib/api";
 
 export type NavItem = { href: string; label: string };
 
-export function SiteHeader({ school, userName, items }: { school: string; userName: string; items: NavItem[] }) {
+export function SiteHeader({
+  school,
+  userName,
+  items,
+  logoVersion,
+}: {
+  school: string;
+  userName: string;
+  items: NavItem[];
+  logoVersion?: string | null;
+}) {
   const pathname = usePathname();
   async function signOut() {
     try {
@@ -20,7 +30,7 @@ export function SiteHeader({ school, userName, items }: { school: string; userNa
     <header className="site-header">
       <div className="container">
         <Link className="brand" href="/">
-          <img className="brand-mark" src="/gisl-logo.png" alt="" width={48} height={48} />
+          <img className="brand-mark" src={logoVersion ? `/api/v1/school/logo?v=${logoVersion}` : "/gisl-logo.png"} alt="" width={48} height={48} />
           <span>{school}</span>
         </Link>
         <nav className="site-nav" aria-label="Main">
