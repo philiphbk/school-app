@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { api } from "@/lib/api";
+import { clearAllDrafts } from "@/lib/draft-store";
 
 export type NavItem = { href: string; label: string };
 
@@ -20,6 +21,7 @@ export function SiteHeader({
 }) {
   const pathname = usePathname();
   async function signOut() {
+    clearAllDrafts();
     try {
       await api("/auth/logout", { method: "POST" });
     } finally {

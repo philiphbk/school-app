@@ -143,6 +143,7 @@ legend { font-weight: 600; padding-inline: 4px; }
 .save-state.saving { color: var(--muted); }
 .save-state.saved { color: var(--success); }
 .save-state.error { color: var(--error); font-weight: 600; }
+.save-state.offline { color: var(--warning); font-weight: 600; }
 
 /* Tables ------------------------------------------------------------------ */
 

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { StatusBadge } from "@/components/status-badge";
 import { api, ApiError, errorMessage } from "@/lib/api";
+import { clearDraft, readDraft, writeDraft } from "@/lib/draft-store";
 import { downloadCsv, formatDateTime, formatTime, plural } from "@/lib/format";
 import { componentError, type Entry, entryError, liveTotal, sameEntry } from "@/lib/scores";
 import type { MarksheetDetail, PupilSummary } from "@/lib/types";
@@ -14,7 +15,11 @@ type SaveState =
   | { kind: "unsaved" }
   | { kind: "saving" }
   | { kind: "saved"; at: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "offline"; retryAt: number | null };
+
+// Waits before retrying a save that failed for lack of a connection.
+const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000];
 
 type ImportRow = {
   line: number;
@@ -30,7 +35,7 @@ function toEntry(row: MarksheetDetail["rows"][number]): Entry {
   return { status: row.status ?? "", components: { ...row.components } };
 }
 
-export function MarksheetEditor({ id }: { id: string }) {
+export function MarksheetEditor({ id, userId }: { id: string; userId: string }) {
   const [sheet, setSheet] = useState<MarksheetDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<Record<string, Entry>>({});
@@ -45,6 +50,13 @@ export function MarksheetEditor({ id }: { id: string }) {
   const [preview, setPreview] = useState<(ImportPreview & { csv: string; fileName: string }) | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const [online, setOnline] = useState(true);
+  // True once any saved draft has been put back; until then nothing is written.
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const [restored, setRestored] = useState<{ count: number; at: string; stale: boolean } | null>(null);
+  const retryAttempt = useRef(0);
+  const retryTimer = useRef<number | null>(null);
+  const saveRef = useRef<() => Promise<number | null>>(async () => null);
 
   const load = useCallback(async () => {
     const data = await api<MarksheetDetail>(`/marksheets/${id}`);
@@ -57,17 +69,78 @@ export function MarksheetEditor({ id }: { id: string }) {
   useEffect(() => {
     load()
       .then(({ fresh, data }) => {
-        setEntries(fresh);
-        if (data.updated_at) setSave({ kind: "idle" });
+        const draft = readDraft(userId, id);
+        setRestoredDraft(true);
+        if (!draft) {
+          setEntries(fresh);
+          return;
+        }
+        if (!data.can_edit) {
+          clearDraft(userId, id);
+          setEntries(fresh);
+          setBanner({
+            kind: "warning",
+            text: "Unsaved changes from this device were set aside because the marksheet can no longer be edited here.",
+          });
+          return;
+        }
+        // Put back edits the server never received.
+        const merged = { ...fresh };
+        const differing = new Set<string>();
+        let count = 0;
+        for (const [pid, entry] of Object.entries(draft.rows)) {
+          if (!fresh[pid]) continue; // pupil no longer on this marksheet
+          if (sameEntry(entry, fresh[pid])) continue; // already saved
+          merged[pid] = entry;
+          count += 1;
+          if (draft.version !== data.version) differing.add(pid);
+        }
+        setEntries(merged);
+        if (count) {
+          setSave({ kind: "unsaved" });
+          setRestored({ count, at: draft.updatedAt, stale: draft.version !== data.version });
+          setChangedByOthers(differing);
+        } else {
+          clearDraft(userId, id);
+        }
       })
       .catch((err) => setLoadError(errorMessage(err)));
-  }, [load]);
+  }, [load, userId, id]);
+
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const up = () => {
+      setOnline(true);
+      // Try at once when the connection comes back.
+      if (retryTimer.current) window.clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+      retryAttempt.current = 0;
+      void saveRef.current();
+    };
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+      if (retryTimer.current) window.clearTimeout(retryTimer.current);
+    };
+  }, []);
 
   const dirtyIds = useMemo(
     () => Object.keys(entries).filter((pid) => baseline[pid] && !sameEntry(entries[pid], baseline[pid])),
     [entries, baseline],
   );
   const dirty = dirtyIds.length > 0;
+
+  // Keep unsaved edits on this device until the server confirms them.
+  useEffect(() => {
+    if (!sheet || !sheet.can_edit || !restoredDraft) return;
+    const handle = window.setTimeout(() => {
+      writeDraft(userId, id, sheet.version, Object.fromEntries(dirtyIds.map((pid) => [pid, entries[pid]])));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [dirtyIds, entries, sheet, userId, id, restoredDraft]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -141,6 +214,8 @@ export function MarksheetEditor({ id }: { id: string }) {
       return null;
     }
     if (!dirty) return sheet.version;
+    if (retryTimer.current) window.clearTimeout(retryTimer.current);
+    retryTimer.current = null;
     setSave({ kind: "saving" });
     try {
       const result = await api<{ version: number; changed: number; saved_at: string }>(`/marksheets/${id}/scores`, {
@@ -159,9 +234,35 @@ export function MarksheetEditor({ id }: { id: string }) {
       setSave({ kind: "saved", at: result.saved_at });
       setChangedByOthers(new Set());
       setConflict(false);
+      setRestored(null);
+      retryAttempt.current = 0;
+      clearDraft(userId, id);
       return result.version;
     } catch (err) {
+      if (err instanceof ApiError && err.offline) {
+        // Keep everything on screen and on this device; retry by itself.
+        const delay = RETRY_DELAYS_MS[Math.min(retryAttempt.current, RETRY_DELAYS_MS.length - 1)];
+        retryAttempt.current += 1;
+        const retryAt = Date.now() + delay;
+        retryTimer.current = window.setTimeout(() => void saveRef.current(), delay);
+        setSave({ kind: "offline", retryAt });
+        return null;
+      }
       if (err instanceof ApiError && err.status === 409 && "current_version" in err.data) {
+        // An earlier save may have reached the server even though its reply
+        // was lost. If the server already holds exactly these marks, it's saved.
+        const latest = await api<MarksheetDetail>(`/marksheets/${id}`).catch(() => null);
+        if (latest) {
+          const fresh = Object.fromEntries(latest.rows.map((r) => [r.pupil.id, toEntry(r)]));
+          if (dirtyIds.every((pid) => fresh[pid] && sameEntry(fresh[pid], entries[pid]))) {
+            setSheet(latest);
+            setBaseline(fresh);
+            setSave({ kind: "saved", at: latest.updated_at ?? new Date().toISOString() });
+            setRestored(null);
+            clearDraft(userId, id);
+            return latest.version;
+          }
+        }
         setConflict(true);
         setSave({ kind: "error", message: "Not saved: someone else changed this marksheet." });
       } else if (err instanceof ApiError && err.status === 422 && Array.isArray(err.data.errors)) {
@@ -176,6 +277,8 @@ export function MarksheetEditor({ id }: { id: string }) {
       return null;
     }
   }
+
+  saveRef.current = saveDraft;
 
   async function reviewLatest() {
     const { data, fresh } = await load();
@@ -311,6 +414,8 @@ export function MarksheetEditor({ id }: { id: string }) {
           ? dirty ? `${plural(dirtyIds.length, "unsaved change")}.` : "All changes saved."
           : save.kind === "error"
             ? save.message
+            : save.kind === "offline"
+              ? `Not saved yet: no connection. ${plural(dirtyIds.length, "change")} kept on this device${save.retryAt ? `, trying again at ${formatTime(new Date(save.retryAt))}` : ""}.`
             : sheet.updated_at
               ? `Last saved ${formatDateTime(sheet.updated_at)}${sheet.updated_by ? ` by ${sheet.updated_by}` : ""}.`
               : "Not saved yet.";
@@ -355,6 +460,23 @@ export function MarksheetEditor({ id }: { id: string }) {
           {banner.text}
         </div>
       )}
+      {editable && !online && (
+        <div className="notice warning" role="status">
+          <strong>You’re offline.</strong>
+          Keep entering marks. They’re kept on this device and saved as soon as the connection returns. Keep this
+          page open, and don’t sign out until they’re saved.
+        </div>
+      )}
+      {restored && (
+        <div className="notice warning" role="status">
+          <strong>
+            Restored {plural(restored.count, "unsaved change")} from this device, made {formatDateTime(restored.at)}.
+          </strong>
+          {restored.stale
+            ? "The marksheet has also been saved elsewhere since then. Rows that differ from the saved version are highlighted: check them, then save."
+            : "Save to keep them."}
+        </div>
+      )}
       {conflict && (
         <div className="notice error" role="alert">
           <strong>This marksheet changed since you opened it.</strong>
@@ -377,8 +499,10 @@ export function MarksheetEditor({ id }: { id: string }) {
               </label>
               <input id="import-file" type="file" accept=".csv,text/csv" className="visually-hidden" onChange={chooseFile} />
               <button type="button" className="secondary" onClick={downloadTemplate}>Download CSV</button>
-              {save.kind === "error" && !conflict && (
-                <button type="button" className="secondary" onClick={() => saveDraft()}>Try again</button>
+              {(save.kind === "error" || save.kind === "offline") && !conflict && (
+                <button type="button" className="secondary" onClick={() => saveDraft()}>
+                  {save.kind === "offline" ? "Try now" : "Try again"}
+                </button>
               )}
               <button type="button" className="secondary" onClick={() => saveDraft()} disabled={!dirty || save.kind === "saving"}>
                 Save draft
