@@ -9,9 +9,11 @@ import type { Me } from "@/lib/types";
 // Server components call FastAPI directly over the private network,
 // forwarding the signed-in user's cookies.
 export async function serverApi<T>(path: string): Promise<{ status: number; data: T | null }> {
+  // Read cookies first: it marks every caller as per-request, so Next never
+  // prerenders a signed-in page at build time (when no API is reachable).
+  const cookieHeader = (await cookies()).toString();
   const base = apiBaseUrl();
   if (!base) return { status: 503, data: null };
-  const cookieHeader = (await cookies()).toString();
   try {
     const response = await fetch(new URL(`/v1${path}`, base), {
       headers: { cookie: cookieHeader, accept: "application/json" },
