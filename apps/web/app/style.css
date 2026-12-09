@@ -1,8 +1,9 @@
 :root {
   color-scheme: light;
-  --brand: #7b1d1d;
-  --brand-dark: #5c1515;
-  --brand-ink: #371617;
+  --brand: #793d3d;
+  --brand-dark: #5e2d2d;
+  --brand-ink: #33201f;
+  --brand-cream: #fdf7da;
   --canvas: #f8f5f2;
   --panel: #ffffff;
   --ink: #211b1b;
@@ -55,10 +56,10 @@ a:hover { color: var(--brand-dark); }
 .brand { display: flex; align-items: center; gap: var(--s1); font-weight: 700; color: #fff; text-decoration: none; }
 .brand:hover { color: #fff; }
 .brand-mark {
-  display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
-  border: 1px solid #b98980; border-radius: var(--radius); color: #f8d9cb;
-  font: 700 1.25rem Georgia, serif; background: var(--brand-ink);
+  width: 48px; height: 48px; flex: none; padding: 2px;
+  border-radius: 50%; background: var(--brand-cream); object-fit: contain;
 }
+.report-logo { width: 88px; height: 88px; flex: none; object-fit: contain; }
 .site-nav { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; align-items: center; }
 .site-nav a {
   color: #f6e7e2; text-decoration: none; padding: 10px 12px; border-radius: var(--radius);

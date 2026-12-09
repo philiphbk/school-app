@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Results workspace for GISL Schools",
 };
 
-export const viewport: Viewport = { themeColor: "#371617", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#33201f", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -20,7 +20,7 @@ export function SiteHeader({ school, userName, items }: { school: string; userNa
     <header className="site-header">
       <div className="container">
         <Link className="brand" href="/">
-          <span className="brand-mark" aria-hidden="true">G</span>
+          <img className="brand-mark" src="/gisl-logo.png" alt="" width={48} height={48} />
           <span>{school}</span>
         </Link>
         <nav className="site-nav" aria-label="Main">

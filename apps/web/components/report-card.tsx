@@ -31,7 +31,7 @@ export function ReportCard({ report, mode, revision, issuedAt }: Props) {
       )}
       <header className="report-head">
         <div className="report-brand">
-          <span className="brand-mark" aria-hidden="true">G</span>
+          <img className="report-logo" src="/gisl-logo.png" alt="GISL Schools logo" width={88} height={88} />
           <div>
             <p className="report-school">{report.school.name}</p>
             <p className="report-title">
