@@ -11,6 +11,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   const items: NavItem[] = [];
   if (has("admin", "coordinator", "approver")) items.push({ href: "/staff/results", label: "Results overview" });
   if (has("teacher", "admin", "coordinator")) items.push({ href: "/staff/marksheets", label: "Marksheets" });
+  items.push({ href: "/staff/attendance", label: "Attendance" });
   if (has("admin", "coordinator")) items.push({ href: "/staff/setup", label: "Setup" });
   if (has("admin", "coordinator")) items.push({ href: "/staff/promotion", label: "Promotion" });
   return (

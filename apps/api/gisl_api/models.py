@@ -185,8 +185,12 @@ class Term(Base):
     number: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(40))
     is_current: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    next_term_begins: Mapped[date | None] = mapped_column(Date)
     __table_args__ = (
         UniqueConstraint("academic_year_id", "number"),
+        CheckConstraint("starts_on IS NULL OR ends_on IS NULL OR starts_on <= ends_on", name="dates_ordered"),
         CheckConstraint("number BETWEEN 1 AND 3", name="number_range"),
         Index(
             "uq_one_current_term",
@@ -489,3 +493,34 @@ class PasswordReset(Base):
     created_at: Mapped[datetime] = _created()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# Attendance ----------------------------------------------------------------
+
+ATTENDANCE_STATUSES = ("present", "late", "absent", "excused")
+
+
+class AttendanceRegister(Base):
+    """One class's register for one school day. Taking it again corrects it."""
+
+    __tablename__ = "attendance_registers"
+    id: Mapped[uuid.UUID] = _id()
+    school_id: Mapped[uuid.UUID] = _fk("schools.id")
+    term_id: Mapped[uuid.UUID] = _fk("terms.id")
+    class_group_id: Mapped[uuid.UUID] = _fk("class_groups.id")
+    day: Mapped[date] = mapped_column(Date)
+    taken_by: Mapped[uuid.UUID] = _fk("users.id")
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (UniqueConstraint("class_group_id", "day"),)
+
+
+class AttendanceMark(Base):
+    __tablename__ = "attendance_marks"
+    id: Mapped[uuid.UUID] = _id()
+    register_id: Mapped[uuid.UUID] = _fk("attendance_registers.id", ondelete="CASCADE")
+    pupil_id: Mapped[uuid.UUID] = _fk("pupils.id")
+    status: Mapped[str] = mapped_column(String(10))
+    __table_args__ = (
+        UniqueConstraint("register_id", "pupil_id"),
+        CheckConstraint(f"status IN {ATTENDANCE_STATUSES!r}", name="status_known"),
+    )

@@ -66,6 +66,9 @@ def term_payload(db: DbSession, term: Term) -> dict[str, Any]:
         "academic_year_id": str(year.id),
         "academic_year": year.name,
         "label": f"{term.name}, {year.name}",
+        "starts_on": _iso(term.starts_on),
+        "ends_on": _iso(term.ends_on),
+        "next_term_begins": _iso(term.next_term_begins),
     }
 
 
@@ -259,6 +262,29 @@ def create_term(body: TermBody, actor: Actor = Depends(setup_actor), db: DbSessi
     if body.make_current:
         _make_current(db, actor, term)
     return {"id": str(term.id)}
+
+
+class TermDatesBody(BaseModel):
+    starts_on: date | None = None
+    ends_on: date | None = None
+    next_term_begins: date | None = None
+
+
+@router.put("/terms/{term_id}/dates")
+def set_term_dates(
+    term_id: uuid.UUID, body: TermDatesBody, actor: Actor = Depends(setup_actor), db: DbSession = Depends(get_db)
+) -> dict:
+    term = scoped(db, Term, term_id, actor.school_id, "Term")
+    if body.starts_on and body.ends_on and body.starts_on > body.ends_on:
+        raise invalid("The term can't end before it starts.")
+    if body.next_term_begins and body.ends_on and body.next_term_begins <= body.ends_on:
+        raise invalid("The next term should begin after this term ends.")
+    term.starts_on, term.ends_on, term.next_term_begins = body.starts_on, body.ends_on, body.next_term_begins
+    audit(
+        db, actor, actor.school_id, "term.dates_set", "term", term.id,
+        starts_on=_iso(body.starts_on), ends_on=_iso(body.ends_on), next_term_begins=_iso(body.next_term_begins),
+    )
+    return term_payload(db, term)
 
 
 def _make_current(db: DbSession, actor: Actor, term: Term) -> None:

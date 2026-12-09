@@ -49,6 +49,7 @@ from gisl_api.models import (
     User,
 )
 from gisl_api.reporting import TEMPLATE_VERSION, SubjectScore, class_reports, cumulative
+from gisl_api.routes.attendance import attendance_for
 from gisl_api.routes.setup import term_payload
 from gisl_api.security import Actor, forbidden, is_class_teacher, not_found, now, require
 
@@ -119,6 +120,7 @@ def build_reports(
         c.pupil_id: c
         for c in db.scalars(select(ReportComment).where(ReportComment.term_id == term.id))
     }
+    attendance = attendance_for(db, term, group.id)
     reports = {}
     for pupil in pupils:
         academic = computed[pupil.id]
@@ -126,7 +128,14 @@ def build_reports(
         reports[pupil.id] = {
             "template_version": TEMPLATE_VERSION,
             "school": school_profile.profile(school),
-            "term": {"id": str(term.id), "name": term.name, "number": term.number, "academic_year": year.name},
+            "term": {
+                "id": str(term.id),
+                "name": term.name,
+                "number": term.number,
+                "academic_year": year.name,
+                "next_term_begins": term.next_term_begins.isoformat() if term.next_term_begins else None,
+            },
+            "attendance": attendance.get(pupil.id),
             "class_group": {"id": str(group.id), "name": group.name},
             "pupil": {
                 "id": str(pupil.id),

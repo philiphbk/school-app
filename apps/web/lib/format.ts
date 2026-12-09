@@ -13,7 +13,12 @@ export function formatDateTime(iso: string | null | undefined): string {
 }
 
 export function formatDate(iso: string | null | undefined): string {
-  return iso ? dateOnly.format(new Date(iso)) : "";
+  if (!iso) return "";
+  // A plain calendar date ("2026-12-09") is that day wherever the reader is,
+  // not UTC midnight shifted into the browser's time zone.
+  const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const date = plain ? new Date(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])) : new Date(iso);
+  return dateOnly.format(date);
 }
 
 export function formatTime(iso: string | Date): string {

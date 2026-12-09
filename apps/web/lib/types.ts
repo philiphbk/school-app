@@ -14,6 +14,9 @@ export type TermInfo = {
   academic_year_id: string;
   academic_year: string;
   label: string;
+  starts_on?: string | null;
+  ends_on?: string | null;
+  next_term_begins?: string | null;
 };
 
 export type PupilSummary = {

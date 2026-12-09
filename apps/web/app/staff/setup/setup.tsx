@@ -212,6 +212,46 @@ export function Setup() {
             <button type="submit" className="secondary">Add term</button>
           </form>
         )}
+        {term && (
+          <form
+            key={term.id}
+            className="stack"
+            onSubmit={(e) => {
+              const v = formValues(e);
+              run("term", async () => {
+                await api(`/terms/${term.id}/dates`, {
+                  method: "PUT",
+                  body: {
+                    starts_on: v.starts_on || null,
+                    ends_on: v.ends_on || null,
+                    next_term_begins: v.next_term_begins || null,
+                  },
+                });
+                return `Saved dates for ${term.label}.`;
+              });
+            }}
+          >
+            <h3>Dates for {term.label}</h3>
+            <p className="small muted">
+              Registers can only be taken between the start and end dates. “Next term begins” is printed on report cards.
+            </p>
+            <div className="inline-fields">
+              <div className="field">
+                <label htmlFor="term-starts">Starts</label>
+                <input id="term-starts" name="starts_on" type="date" defaultValue={term.starts_on ?? ""} />
+              </div>
+              <div className="field">
+                <label htmlFor="term-ends">Ends</label>
+                <input id="term-ends" name="ends_on" type="date" defaultValue={term.ends_on ?? ""} />
+              </div>
+              <div className="field">
+                <label htmlFor="term-next">Next term begins</label>
+                <input id="term-next" name="next_term_begins" type="date" defaultValue={term.next_term_begins ?? ""} />
+              </div>
+              <button type="submit" className="secondary">Save dates</button>
+            </div>
+          </form>
+        )}
       </section>
 
       {/* Classes ------------------------------------------------------------ */}
